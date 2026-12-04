@@ -5,16 +5,16 @@ experiment:
 
 training:
   num_epochs: 1
-  max_steps: 20
+  max_steps: 30
   learning_rate: 8e-4
   min_learning_rate: 5e-5
-  batch_size: 16
+  batch_size: 64
   mixed_precision: "bf16"
-  max_dataloader_num_workers: 4
+  max_dataloader_num_workers: 6
 
 logging:
-  save_every_n_steps: 20
-  logging_steps: 1
+  save_every_n_steps: 30
+  logging_steps: 5
   output_dir: "/scratch/piermel/outputs/adt_str"
 
 model:
@@ -35,7 +35,7 @@ shared:
   sample_rate: 24000
 
 TrainDatasetConfig:
-  dataset_path: "/scratch/piermel/datasets/adt_str/parquet/lakh_matched"
+  dataset_path: "/scratch/piermel/datasets/lakh_matched_parquet"
   empty_tokens_percentage: 0.05
   partitions: ["A"]
   random_velocity_prob: 0.5

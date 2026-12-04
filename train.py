@@ -11,7 +11,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import wandb
 import torch
 import argparse
-from transformers import Trainer, TrainingArguments
+from transformers import Trainer, TrainerCallback, TrainingArguments
 
 # Local imports
 from model import ADTModel
@@ -68,12 +68,6 @@ class ADTTrainer(Trainer):
             tgt_padding_mask=tgt_padding_mask,
             labels=labels,
         )
-
-        # Clean up tensors to save memory
-        del tokens, wavs, token_lengths, tgt_input, labels, tgt_padding_mask
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
 
         return (loss, None) if return_outputs else loss
 
@@ -139,6 +133,55 @@ class ADTTrainer(Trainer):
         self.log(metrics)
 
         return metrics
+
+
+class GpuVramCallback(TrainerCallback):
+    """Track and log real GPU VRAM allocation/reservation peaks."""
+
+    def __init__(self, logger: logging.Logger):
+        self.logger = logger
+
+    @staticmethod
+    def _vram_stats() -> Optional[Dict[str, float]]:
+        if not torch.cuda.is_available():
+            return None
+        dev = torch.cuda.current_device()
+        total = float(torch.cuda.get_device_properties(dev).total_memory)
+        alloc = float(torch.cuda.memory_allocated(dev))
+        res = float(torch.cuda.memory_reserved(dev))
+        max_alloc = float(torch.cuda.max_memory_allocated(dev))
+        max_res = float(torch.cuda.max_memory_reserved(dev))
+        gb = 1024.0**3
+        return {
+            "vram_alloc_gb": round(alloc / gb, 3),
+            "vram_res_gb": round(res / gb, 3),
+            "vram_peak_alloc_gb": round(max_alloc / gb, 3),
+            "vram_peak_res_gb": round(max_res / gb, 3),
+            "vram_total_gb": round(total / gb, 3),
+            "vram_peak_pct": round(100.0 * max_res / max(total, 1.0), 2),
+        }
+
+    def on_train_begin(self, args, state, control, **kwargs):
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+
+    def on_log(self, args, state, control, logs=None, **kwargs):
+        stats = self._vram_stats()
+        if stats and logs is not None:
+            logs.update(stats)
+
+    def on_train_end(self, args, state, control, **kwargs):
+        stats = self._vram_stats()
+        if stats:
+            self.logger.info(
+                "[VRAM_SUMMARY] peak_allocated_gb=%.3f peak_reserved_gb=%.3f total_gb=%.3f peak_pct=%.2f batch_size=%s global_step=%s",
+                stats["vram_peak_alloc_gb"],
+                stats["vram_peak_res_gb"],
+                stats["vram_total_gb"],
+                stats["vram_peak_pct"],
+                args.per_device_train_batch_size,
+                state.global_step,
+            )
 
 
 def setup_logging(log_level: str = "INFO") -> logging.Logger:
@@ -325,6 +368,7 @@ def train(config: Dict[str, Any]):
         train_dataset=dataset,
         eval_dataset=None,
         data_collator=collate_fn,
+        callbacks=[GpuVramCallback(logger)],
     )
 
     # Start training
@@ -354,10 +398,10 @@ def _substitute_env_vars(content: str) -> str:
     return content
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument("config", type=str)
-args = parser.parse_args()
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("config", type=str)
+    args = parser.parse_args()
     default_config_path = Path(__file__).parent / "configs" / "config_default.yaml"
     # config
     cfg = load_config_from_yaml(default_config_path)
