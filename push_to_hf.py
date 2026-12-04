@@ -120,9 +120,19 @@ tags:
 
 # ADT_STR
 
+Version: `v1.1.0`
+
 Automatic Drum Transcription model exported from this repository.
 
 Default variant: `{default_variant}`.
+
+## What's new in `v1.1.0`
+
+- **Transformer decoder KV caching** is now implemented and enabled by default
+  (`use_kv_cache: true`), delivering **~4x faster inference on Apple Silicon MPS**
+  (measured `3.2x–4.5x` on full-track transcription, and even higher on long
+  sequences). Pass `use_kv_cache=False` to `transcriber.transcribe(...)` (or
+  `--no_kv_cache` via CLI) to disable it.
 
 ## Quick start
 
