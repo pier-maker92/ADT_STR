@@ -219,6 +219,7 @@ def create_training_arguments(config: Dict[str, Any]) -> TrainingArguments:
     training_args = TrainingArguments(
         output_dir=str(output_path),
         num_train_epochs=training_cfg.get("num_epochs"),
+        max_steps=training_cfg.get("max_steps", -1),
         per_device_train_batch_size=training_cfg.get("batch_size"),
         per_device_eval_batch_size=training_cfg.get("batch_size"),
         learning_rate=float(training_cfg.get("learning_rate")),
@@ -276,9 +277,21 @@ def train(config: Dict[str, Any]):
         assert (
             config_synthetiser is not None
         ), "Synthetiser is required for Lakh dataset"
+        config_synthetiser = dict(config_synthetiser)
+        backend = config_synthetiser.pop("backend", "oneshot")
         config_synthetiser["ADTOF_mapping"] = config_tokenizer["ADTOF_mapping"]
         config_synthetiser.update(config["shared"])
-        synthetiser = SynthDrum(SynthDrumConfig(**config_synthetiser))
+        if backend == "soundfont":
+            from modules.soundfont_synthetiser import (
+                SynthSoundFont,
+                SynthSoundFontConfig,
+            )
+
+            synthetiser = SynthSoundFont(SynthSoundFontConfig(**config_synthetiser))
+        elif backend == "oneshot":
+            synthetiser = SynthDrum(SynthDrumConfig(**config_synthetiser))
+        else:
+            raise ValueError(f"Unsupported synthetiser backend: {backend}")
     else:
         config_synthetiser = None
     # load modules

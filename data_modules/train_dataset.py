@@ -198,34 +198,54 @@ class LakhDataset(TrainDataset):
         )
         self.tokenizer = tokenizer
         self.synthetiser = synthetiser
+        self.expects_standard_gm = bool(getattr(synthetiser, "expects_standard_gm", False))
 
         if not config.random_velocity_prob:
-            # map notes to Gm_custom
-            self.dataset = self.dataset.map(self._map_notes_to_Gm_custom, num_proc=num_proc)
-            # convert notes to tokens
-            self.dataset = self.dataset.map(self._tokenize_notes, num_proc=num_proc)
+            if self.expects_standard_gm:
+                # Keep raw Standard GM notes for SoundFont rendering; only compute target tokens.
+                self.dataset = self.dataset.map(self._tokenize_from_raw_notes, num_proc=num_proc)
+            else:
+                # map notes to Gm_custom
+                self.dataset = self.dataset.map(self._map_notes_to_Gm_custom, num_proc=num_proc)
+                # convert notes to tokens
+                self.dataset = self.dataset.map(self._tokenize_notes, num_proc=num_proc)
         else:
             logging.info(
                 "When the flag random_velocity_prob is True, the velocity will be randomly generated each time when an item is drawn, and the tokenization preprocess will be skipped in favour of a on-the-fly tokenization."
             )
         self.empty_tokens_percentage = config.empty_tokens_percentage
 
+    def _tokenize_from_raw_notes(self, example):
+        raw_notes = torch.stack(self._binary_to_torch(example["notes"]).clone().split(4))
+        mapped_notes = self.tokenizer.map_notes_to_Gm_custom(raw_notes)
+        example["tokens"] = self.tokenizer.notes_to_adt_tokens(mapped_notes)
+        return example
+
     def __getitem__(self, index):
         if random.random() < self.empty_tokens_percentage:
             return self._empty_wav(), self.tokenizer.empty_adt_tokens()
         item = self.dataset[index]
         if self.config.random_velocity_prob:
-            # get the notes with random velocity
-            notes = torch.stack(self._binary_to_torch(item["notes"]).split(4))
-            notes = self.tokenizer.map_notes_to_Gm_custom(
-                notes, random_velocity=random.random() < self.config.random_velocity_prob
+            # Decode raw Standard GM notes (clone so tensor is writable)
+            raw_notes = torch.stack(self._binary_to_torch(item["notes"]).clone().split(4))
+            use_rand_vel = random.random() < self.config.random_velocity_prob
+            mapped_notes = self.tokenizer.map_notes_to_Gm_custom(
+                raw_notes.clone(), random_velocity=use_rand_vel
             )
-            # get tokens
-            tokens = self.tokenizer.notes_to_adt_tokens(notes)
+            tokens = self.tokenizer.notes_to_adt_tokens(mapped_notes)
+            if self.expects_standard_gm:
+                # Preserve Standard GM pitches (35..81) for SoundFonts, synced with tokenized velocities
+                synth_notes = raw_notes
+                synth_notes[:, 3] = mapped_notes[:, 3]
+            else:
+                synth_notes = mapped_notes
         else:
-            notes = item["notes"]
             tokens = item["tokens"]
-        wavs = self.synthetiser(notes)
+            if self.expects_standard_gm:
+                synth_notes = torch.stack(self._binary_to_torch(item["notes"]).clone().split(4))
+            else:
+                synth_notes = item["notes"]
+        wavs = self.synthetiser(synth_notes)
         return wavs, tokens
 
 
@@ -240,11 +260,18 @@ if __name__ == "__main__":
     config_dataset.update(config["shared"])
 
     if config_dataset["dataset_name"] == "Lakh":
-        config_synthetiser = config.get("synthetiser", None)
+        config_synthetiser = dict(config.get("synthetiser", None))
         assert config_synthetiser is not None, "Synthetiser is required for Lakh dataset"
+        backend = config_synthetiser.pop("backend", "oneshot")
         config_synthetiser["ADTOF_mapping"] = config_tokenizer["ADTOF_mapping"]
         config_synthetiser.update(config["shared"])
-        synthetiser = SynthDrum(SynthDrumConfig(**config_synthetiser))
+        if backend == "soundfont":
+            from modules.soundfont_synthetiser import SynthSoundFont, SynthSoundFontConfig
+            synthetiser = SynthSoundFont(SynthSoundFontConfig(**config_synthetiser))
+        elif backend == "oneshot":
+            synthetiser = SynthDrum(SynthDrumConfig(**config_synthetiser))
+        else:
+            raise ValueError(f"Unsupported synthetiser backend: {backend}")
     else:
         config_synthetiser = None
     # load modules

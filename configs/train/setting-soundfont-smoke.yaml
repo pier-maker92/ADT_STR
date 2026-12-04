@@ -1,0 +1,62 @@
+experiment:
+  project_name: "adt-training"
+  run_name: "setting-soundfont-smoke"
+  use_wandb: false
+
+training:
+  num_epochs: 1
+  max_steps: 20
+  learning_rate: 8e-4
+  min_learning_rate: 5e-5
+  batch_size: 16
+  mixed_precision: "bf16"
+  max_dataloader_num_workers: 4
+
+logging:
+  save_every_n_steps: 20
+  logging_steps: 1
+  output_dir: "/scratch/piermel/outputs/adt_str"
+
+model:
+  enc_layers: 4
+  dec_layers: 4
+  d_query: 128
+  nhead: 6
+  dropout: 0.1
+
+checkpoint:
+  max_checkpoints: 1
+  auto_resume: false
+
+shared:
+  input_sec: 2.56
+  time_res: 0.01
+  win_length: 2048
+  sample_rate: 24000
+
+TrainDatasetConfig:
+  dataset_path: "/scratch/piermel/datasets/adt_str/parquet/lakh_matched"
+  empty_tokens_percentage: 0.05
+  partitions: ["A"]
+  random_velocity_prob: 0.5
+  dataset_name: Lakh
+
+tokenizer:
+  ADTOF_mapping: false
+  BOS_token: 2
+  EOS_token: 3
+  pad_token: 1
+  silence_token: 0
+  add_velocity: true
+
+synthetiser:
+  backend: "soundfont"
+  soundfont_path: "/scratch/piermel/datasets/adt_str/soundfonts"
+  uniform_by_soundfont: true
+  max_cached_soundfonts: 8
+  use_fx_prob: 0.3
+  use_reverb_prob: 0.5
+  use_compression_prob: 0.5
+  use_limiter_prob: 0.5
+  normalize: true
+  scale_by_max_velocity: true
