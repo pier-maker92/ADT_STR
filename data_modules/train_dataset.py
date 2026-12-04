@@ -249,10 +249,10 @@ class LakhDataset(TrainDataset):
         return wavs, tokens
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument("config", type=str)
-args = parser.parse_args()
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("config", type=str)
+    args = parser.parse_args()
     # config
     config = load_config_from_yaml(args.config)
     config_tokenizer = config["tokenizer"]
