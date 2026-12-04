@@ -1,5 +1,5 @@
 import math
-from typing import Optional
+from typing import List, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -61,8 +61,9 @@ class PositionalEncoding(nn.Module):
 
         self.register_buffer("pos_embedding", pos_embedding)
 
-    def forward(self, token_embedding: torch.Tensor):
-        return token_embedding + self.pos_embedding[:, : token_embedding.size(1), :]
+    def forward(self, token_embedding: torch.Tensor, offset: int = 0):
+        seq_len = token_embedding.size(1)
+        return token_embedding + self.pos_embedding[:, offset : offset + seq_len, :]
 
 
 class ComputeMelSpectrogram(torch.nn.Module):
@@ -136,6 +137,89 @@ class Encoder(nn.Module):
         return encoder_output
 
 
+class DecoderKVCache:
+    """Pre-allocated self-attention KV cache and precomputed cross-attention KV cache."""
+
+    def __init__(
+        self,
+        self_k: List[torch.Tensor],
+        self_v: List[torch.Tensor],
+        cross_kv: List[Tuple[torch.Tensor, torch.Tensor]],
+    ):
+        self.self_k = self_k
+        self.self_v = self_v
+        self.cross_kv = cross_kv
+        self.seq_len = 0
+
+    def update_self_kv(
+        self, layer_idx: int, k: torch.Tensor, v: torch.Tensor
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        t_new = k.size(2)
+        end = self.seq_len + t_new
+        if end > self.self_k[layer_idx].size(2):
+            raise ValueError(
+                f"KV cache overflow: trying to write up to position {end}, "
+                f"capacity is {self.self_k[layer_idx].size(2)}."
+            )
+        self.self_k[layer_idx][:, :, self.seq_len : end, :] = k
+        self.self_v[layer_idx][:, :, self.seq_len : end, :] = v
+        return (
+            self.self_k[layer_idx][:, :, :end, :],
+            self.self_v[layer_idx][:, :, :end, :],
+        )
+
+
+def _split_heads(x: torch.Tensor, num_heads: int, head_dim: int) -> torch.Tensor:
+    b, t, _ = x.shape
+    return x.view(b, t, num_heads, head_dim).transpose(1, 2)
+
+
+def _merge_heads(x: torch.Tensor) -> torch.Tensor:
+    b, h, t, hd = x.shape
+    return x.transpose(1, 2).contiguous().view(b, t, h * hd)
+
+
+def _mha_project_qkv(
+    mha: nn.MultiheadAttention, x: torch.Tensor
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    embed_dim = mha.embed_dim
+    num_heads = mha.num_heads
+    head_dim = embed_dim // num_heads
+    qkv = F.linear(x, mha.in_proj_weight, mha.in_proj_bias)
+    q, k, v = qkv.chunk(3, dim=-1)
+    return (
+        _split_heads(q, num_heads, head_dim),
+        _split_heads(k, num_heads, head_dim),
+        _split_heads(v, num_heads, head_dim),
+    )
+
+
+def _mha_project_q(mha: nn.MultiheadAttention, x: torch.Tensor) -> torch.Tensor:
+    embed_dim = mha.embed_dim
+    num_heads = mha.num_heads
+    head_dim = embed_dim // num_heads
+    q_weight = mha.in_proj_weight[:embed_dim, :]
+    q_bias = mha.in_proj_bias[:embed_dim] if mha.in_proj_bias is not None else None
+    q = F.linear(x, q_weight, q_bias)
+    return _split_heads(q, num_heads, head_dim)
+
+
+def _mha_project_kv(
+    mha: nn.MultiheadAttention, memory: torch.Tensor
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    embed_dim = mha.embed_dim
+    num_heads = mha.num_heads
+    head_dim = embed_dim // num_heads
+    kv_weight = mha.in_proj_weight[embed_dim:, :]
+    kv_bias = mha.in_proj_bias[embed_dim:] if mha.in_proj_bias is not None else None
+    kv = F.linear(memory, kv_weight, kv_bias)
+    k, v = kv.chunk(2, dim=-1)
+    return (
+        _split_heads(k, num_heads, head_dim),
+        _split_heads(v, num_heads, head_dim),
+    )
+
+
 class Decoder(nn.Module):
     def __init__(
         self,
@@ -149,6 +233,8 @@ class Decoder(nn.Module):
     ):
         super(Decoder, self).__init__()
         self.num_features = d_query * nhead
+        self.nhead = nhead
+        self.d_query = d_query
         if plain:
             self.tgt_tok_emb = TokenEmbedding_plain(tgt_vocab_size, self.num_features)
         if not plain:
@@ -167,6 +253,176 @@ class Decoder(nn.Module):
             norm_first=False,
         )
         self.decoder = nn.TransformerDecoder(layer, num_layers=dec_layers)
+
+    def precompute_cross_kv(
+        self, encoder_output: torch.Tensor
+    ) -> List[Tuple[torch.Tensor, torch.Tensor]]:
+        """Project encoder memory to cross-attention (K, V) once per decoder layer."""
+        return [
+            _mha_project_kv(layer.multihead_attn, encoder_output)
+            for layer in self.decoder.layers
+        ]
+
+    def init_kv_cache(
+        self,
+        batch_size: int,
+        max_length: int,
+        encoder_output: torch.Tensor,
+    ) -> DecoderKVCache:
+        """Allocate per-layer self-attention KV buffers and precompute cross-attention KV."""
+        dtype = encoder_output.dtype
+        device = encoder_output.device
+        num_layers = len(self.decoder.layers)
+        self_k = [
+            torch.empty(
+                (batch_size, self.nhead, max_length, self.d_query),
+                dtype=dtype,
+                device=device,
+            )
+            for _ in range(num_layers)
+        ]
+        self_v = [
+            torch.empty(
+                (batch_size, self.nhead, max_length, self.d_query),
+                dtype=dtype,
+                device=device,
+            )
+            for _ in range(num_layers)
+        ]
+        cross_kv = self.precompute_cross_kv(encoder_output)
+        return DecoderKVCache(self_k=self_k, self_v=self_v, cross_kv=cross_kv)
+
+    def _run_layer_cached(
+        self,
+        layer: nn.TransformerDecoderLayer,
+        x: torch.Tensor,
+        cross_k: torch.Tensor,
+        cross_v: torch.Tensor,
+        past_self_kv: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
+        cache: Optional[DecoderKVCache] = None,
+        layer_idx: int = 0,
+    ) -> Tuple[torch.Tensor, Optional[Tuple[torch.Tensor, torch.Tensor]]]:
+        t_new = x.size(1)
+        sa_dropout = layer.self_attn.dropout if self.training else 0.0
+        ca_dropout = layer.multihead_attn.dropout if self.training else 0.0
+
+        def sa_block(inp: torch.Tensor):
+            q, k_new, v_new = _mha_project_qkv(layer.self_attn, inp)
+            if cache is not None:
+                k_all, v_all = cache.update_self_kv(layer_idx, k_new, v_new)
+                present = None
+                past_len = cache.seq_len
+            elif past_self_kv is not None:
+                past_k, past_v = past_self_kv
+                k_all = torch.cat([past_k, k_new], dim=2)
+                v_all = torch.cat([past_v, v_new], dim=2)
+                present = (k_all, v_all)
+                past_len = past_k.size(2)
+            else:
+                k_all, v_all = k_new, v_new
+                present = (k_all, v_all)
+                past_len = 0
+
+            if t_new == 1:
+                attn_out = F.scaled_dot_product_attention(
+                    q, k_all, v_all, attn_mask=None, dropout_p=sa_dropout, is_causal=False
+                )
+            elif past_len == 0:
+                attn_out = F.scaled_dot_product_attention(
+                    q, k_all, v_all, attn_mask=None, dropout_p=sa_dropout, is_causal=True
+                )
+            else:
+                total_len = past_len + t_new
+                causal_mask = torch.ones(
+                    (t_new, total_len), dtype=torch.bool, device=inp.device
+                ).tril(diagonal=past_len)
+                attn_out = F.scaled_dot_product_attention(
+                    q,
+                    k_all,
+                    v_all,
+                    attn_mask=causal_mask,
+                    dropout_p=sa_dropout,
+                    is_causal=False,
+                )
+            out = layer.self_attn.out_proj(_merge_heads(attn_out))
+            return layer.dropout1(out), present
+
+        def ca_block(inp: torch.Tensor) -> torch.Tensor:
+            q = _mha_project_q(layer.multihead_attn, inp)
+            attn_out = F.scaled_dot_product_attention(
+                q, cross_k, cross_v, attn_mask=None, dropout_p=ca_dropout, is_causal=False
+            )
+            out = layer.multihead_attn.out_proj(_merge_heads(attn_out))
+            return layer.dropout2(out)
+
+        if layer.norm_first:
+            sa_out, present = sa_block(layer.norm1(x))
+            x = x + sa_out
+            x = x + ca_block(layer.norm2(x))
+            x = x + layer._ff_block(layer.norm3(x))
+        else:
+            sa_out, present = sa_block(x)
+            x = layer.norm1(x + sa_out)
+            x = layer.norm2(x + ca_block(x))
+            x = layer.norm3(x + layer._ff_block(x))
+
+        return x, present
+
+    def forward_cached(
+        self,
+        tgt: torch.Tensor,
+        cache: DecoderKVCache,
+    ) -> torch.Tensor:
+        """Single-step (or multi-token) incremental forward using a pre-allocated DecoderKVCache."""
+        t_new = tgt.size(1)
+        x = self.positional_encoding(self.tgt_tok_emb(tgt), offset=cache.seq_len)
+        x = self.dropout_layer(x)
+
+        for layer_idx, layer in enumerate(self.decoder.layers):
+            cross_k, cross_v = cache.cross_kv[layer_idx]
+            x, _ = self._run_layer_cached(
+                layer=layer,
+                x=x,
+                cross_k=cross_k,
+                cross_v=cross_v,
+                cache=cache,
+                layer_idx=layer_idx,
+            )
+
+        cache.seq_len += t_new
+        if self.decoder.norm is not None:
+            x = self.decoder.norm(x)
+        return self.generator(x)
+
+    def forward_step(
+        self,
+        tgt: torch.Tensor,
+        cross_kv: List[Tuple[torch.Tensor, torch.Tensor]],
+        past_self_kv: Optional[List[Tuple[torch.Tensor, torch.Tensor]]] = None,
+        pos_offset: int = 0,
+    ) -> Tuple[torch.Tensor, List[Tuple[torch.Tensor, torch.Tensor]]]:
+        """Incremental forward with dynamic tuple KV cache (used by beam search)."""
+        x = self.positional_encoding(self.tgt_tok_emb(tgt), offset=pos_offset)
+        x = self.dropout_layer(x)
+
+        present_self_kv: List[Tuple[torch.Tensor, torch.Tensor]] = []
+        for layer_idx, layer in enumerate(self.decoder.layers):
+            cross_k, cross_v = cross_kv[layer_idx]
+            layer_past = past_self_kv[layer_idx] if past_self_kv is not None else None
+            x, present = self._run_layer_cached(
+                layer=layer,
+                x=x,
+                cross_k=cross_k,
+                cross_v=cross_v,
+                past_self_kv=layer_past,
+                cache=None,
+                layer_idx=layer_idx,
+            )
+            present_self_kv.append(present)
+
+        if self.decoder.norm is not None:
+            x = self.decoder.norm(x)
+        return self.generator(x), present_self_kv
 
     def forward(self, tgt, encoder_output, tgt_mask, tgt_padding_mask):
         tgt_emb = self.positional_encoding(self.tgt_tok_emb(tgt))
@@ -269,6 +525,7 @@ class ADTModel(PreTrainedModel):
         max_length: int = 1000,
         start_token: int = 2,
         end_token: int = 3,
+        use_kv_cache: Optional[bool] = None,
     ) -> torch.LongTensor:
         """
         Basic autoregressive greedy sampling for ADT model.
@@ -278,8 +535,9 @@ class ADTModel(PreTrainedModel):
             src_mask: Source mask (not used in current implementation)
             tgt_mask: Target mask (not used in current implementation)
             max_length: Maximum sequence length to generate
-            start_token: Token ID to start generation (default: 0)
-            end_token: Token ID to end generation (default: 2, assuming EOS)
+            start_token: Token ID to start generation (default: 2)
+            end_token: Token ID to end generation (default: 3, assuming EOS)
+            use_kv_cache: Enable/disable decoder KV caching (defaults to config.use_kv_cache, True)
 
         Returns:
             Generated token sequence (batch_size, seq_length)
@@ -289,6 +547,11 @@ class ADTModel(PreTrainedModel):
         self.eval()
         device = src.device
         batch_size = src.shape[0]
+        use_cache = (
+            getattr(self.config, "use_kv_cache", True)
+            if use_kv_cache is None
+            else bool(use_kv_cache)
+        )
 
         # Process input through encoder
         src_emb = self.compute_spectrogram(src)
@@ -300,7 +563,29 @@ class ADTModel(PreTrainedModel):
             (batch_size, 1), start_token, dtype=torch.long, device=device
         )
         finished = torch.zeros(batch_size, dtype=torch.bool, device=device)
-        # Greedy decoding loop (per-row finished mask so batch items can end at different steps)
+
+        if use_cache:
+            cache = self.decoder.init_kv_cache(
+                batch_size=batch_size,
+                max_length=max(1, max_length),
+                encoder_output=memory,
+            )
+            next_input = generated
+            for _ in range(max_length - 1):
+                logits = self.decoder.forward_cached(next_input, cache)
+                next_token_logits = logits[:, -1, :]
+                next_token = torch.argmax(next_token_logits, dim=-1)
+                next_token = torch.where(
+                    finished, torch.full_like(next_token, end_token), next_token
+                )
+                generated = torch.cat([generated, next_token.unsqueeze(1)], dim=1)
+                finished = finished | (next_token == end_token)
+                if torch.all(finished):
+                    break
+                next_input = next_token.unsqueeze(1)
+            return generated
+
+        # Greedy decoding loop without KV cache (full recomputation at every step)
         for step in range(max_length - 1):
             # Create causal mask for current sequence length (no padding in decoding)
             seq_len = generated.shape[1]
@@ -337,6 +622,7 @@ class ADTModel(PreTrainedModel):
         start_token: int = 2,
         end_token: int = 3,
         length_penalty: float = 1.0,
+        use_kv_cache: Optional[bool] = None,
     ) -> torch.LongTensor:
         """
         Beam search sampling for ADT model.
@@ -347,9 +633,10 @@ class ADTModel(PreTrainedModel):
             tgt_mask: Target mask (not used in current implementation)
             beam_size: Number of beams to keep at each step
             max_length: Maximum sequence length to generate
-            start_token: Token ID to start generation (default: 0)
-            end_token: Token ID to end generation (default: 2, assuming EOS)
+            start_token: Token ID to start generation (default: 2)
+            end_token: Token ID to end generation (default: 3, assuming EOS)
             length_penalty: Length penalty factor for scoring (default: 1.0)
+            use_kv_cache: Enable/disable decoder KV caching (defaults to config.use_kv_cache, True)
 
         Returns:
             Best generated token sequence (batch_size, seq_length)
@@ -360,14 +647,30 @@ class ADTModel(PreTrainedModel):
         self.eval()
         device = src.device
         batch_size = src.shape[0]
+        use_cache = (
+            getattr(self.config, "use_kv_cache", True)
+            if use_kv_cache is None
+            else bool(use_kv_cache)
+        )
 
         # Process input through encoder
         src_emb = self.compute_spectrogram(src)
         src_emb = self.project_to_mel(src_emb)
         memory = self.encoder(src_emb)
 
+        cross_kv_per_batch = None
+        if use_cache:
+            full_cross_kv = self.decoder.precompute_cross_kv(memory)
+            cross_kv_per_batch = [
+                [
+                    (ck[batch_idx : batch_idx + 1], cv[batch_idx : batch_idx + 1])
+                    for ck, cv in full_cross_kv
+                ]
+                for batch_idx in range(batch_size)
+            ]
+
         # Initialize beams for each batch
-        # Each beam contains: [batch_idx, sequence, log_prob, finished]
+        # Each beam contains: sequence, log_prob, finished, and (when cached) self_kv
         all_beams = []
 
         for batch_idx in range(batch_size):
@@ -375,7 +678,14 @@ class ADTModel(PreTrainedModel):
             initial_sequence = torch.full(
                 (1, 1), start_token, dtype=torch.long, device=device
             )
-            beams = [{"sequence": initial_sequence, "log_prob": 0.0, "finished": False}]
+            beams = [
+                {
+                    "sequence": initial_sequence,
+                    "log_prob": 0.0,
+                    "finished": False,
+                    "self_kv": None,
+                }
+            ]
             all_beams.append(beams)
 
         # Beam search loop
@@ -397,27 +707,64 @@ class ADTModel(PreTrainedModel):
                     new_all_beams.append(beams)
                     continue
 
-                # Stack sequences for parallel processing
-                sequences = torch.cat(
-                    [beam["sequence"] for beam in active_beams], dim=0
-                )
-                batch_memory = memory[batch_idx : batch_idx + 1].expand(
-                    len(active_beams), -1, -1
-                )
+                present_self_kv = None
+                if use_cache:
+                    num_active = len(active_beams)
+                    last_tokens = torch.cat(
+                        [beam["sequence"][:, -1:] for beam in active_beams], dim=0
+                    )
+                    if step == 0:
+                        past_self_kv = None
+                    else:
+                        num_layers = len(self.decoder.decoder.layers)
+                        past_self_kv = [
+                            (
+                                torch.cat(
+                                    [beam["self_kv"][l][0] for beam in active_beams],
+                                    dim=0,
+                                ),
+                                torch.cat(
+                                    [beam["self_kv"][l][1] for beam in active_beams],
+                                    dim=0,
+                                ),
+                            )
+                            for l in range(num_layers)
+                        ]
+                    batch_cross_kv = [
+                        (
+                            ck.expand(num_active, -1, -1, -1),
+                            cv.expand(num_active, -1, -1, -1),
+                        )
+                        for ck, cv in cross_kv_per_batch[batch_idx]
+                    ]
+                    logits, present_self_kv = self.decoder.forward_step(
+                        tgt=last_tokens,
+                        cross_kv=batch_cross_kv,
+                        past_self_kv=past_self_kv,
+                        pos_offset=step,
+                    )
+                else:
+                    # Stack sequences for parallel processing
+                    sequences = torch.cat(
+                        [beam["sequence"] for beam in active_beams], dim=0
+                    )
+                    batch_memory = memory[batch_idx : batch_idx + 1].expand(
+                        len(active_beams), -1, -1
+                    )
 
-                # Create causal mask
-                seq_len = sequences.shape[1]
-                tgt_mask = torch.triu(
-                    torch.ones(seq_len, seq_len, device=device), diagonal=1
-                ).bool()
+                    # Create causal mask
+                    seq_len = sequences.shape[1]
+                    tgt_mask = torch.triu(
+                        torch.ones(seq_len, seq_len, device=device), diagonal=1
+                    ).bool()
 
-                # Get decoder output
-                logits = self.decoder(
-                    sequences,
-                    batch_memory,
-                    tgt_mask,
-                    None,
-                )
+                    # Get decoder output
+                    logits = self.decoder(
+                        sequences,
+                        batch_memory,
+                        tgt_mask,
+                        None,
+                    )
 
                 # Get next token probabilities
                 next_token_logits = logits[:, -1, :]  # Last position
@@ -429,6 +776,14 @@ class ADTModel(PreTrainedModel):
                     beam_log_probs = log_probs[beam_idx]
                     top_k_log_probs, top_k_tokens = torch.topk(
                         beam_log_probs, beam_size
+                    )
+                    beam_present_kv = (
+                        [
+                            (pk[beam_idx : beam_idx + 1], pv[beam_idx : beam_idx + 1])
+                            for pk, pv in present_self_kv
+                        ]
+                        if present_self_kv is not None
+                        else None
                     )
 
                     for k in range(beam_size):
@@ -450,6 +805,7 @@ class ADTModel(PreTrainedModel):
                                 "sequence": new_sequence,
                                 "log_prob": new_log_prob,
                                 "finished": finished,
+                                "self_kv": None if finished else beam_present_kv,
                             }
                         )
 

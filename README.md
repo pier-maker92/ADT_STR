@@ -4,7 +4,7 @@
 - [Curated seed sample](https://drive.google.com/file/d/1mRiFN8aKFEkKtPxThJrTTjrWm0ZY8-OG/view?usp=sharing)
 - [Hugging Face Model Card](https://huggingface.co/Pierfrancesco/adt-str)
 
-Version: `v1.0.0`
+Version: `v1.1.0`
 
 ## Overview
 
@@ -14,7 +14,7 @@ velocities.
 
 The repository provides:
 
-- Transformer-based drum transcription model code.
+- Transformer-based drum transcription model code with decoder KV caching (~4x faster autoregressive inference on Apple Silicon MPS).
 - Checkpoint-based inference with per-checkpoint JSON configuration.
 - Training scripts based on Hugging Face `Trainer`.
 - Evaluation utilities for drum transcription benchmarks.
@@ -133,6 +133,11 @@ settings, and decoding parameters from:
 checkpoints/<checkpoint-name>/config.json
 ```
 
+Transformer decoder **KV caching** is enabled by default (`use_kv_cache: true`),
+providing **~4x faster inference on Apple Silicon MPS** (measured `3.2x–4.5x` on
+full-track transcription, and even higher on long sequences). Pass `--no_kv_cache`
+(or `use_kv_cache=False` in `ADTTranscriber.transcribe`) to disable it.
+
 Legacy YAML-based inference is still supported:
 
 ```bash
@@ -232,7 +237,10 @@ tau checkpoint on ENST and MDB.
 
 ## Versioning
 
-This repository uses semantic versioning. The current release is `v1.0.0`.
+This repository uses semantic versioning. The current release is `v1.1.0`.
+
+- `v1.1.0`: Added Transformer decoder KV caching (enabled by default; ~4x faster inference on Apple Silicon MPS).
+- `v1.0.0`: Initial release.
 
 ## License
 

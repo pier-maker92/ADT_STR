@@ -107,6 +107,7 @@ inference:
   max_length: 1000
   beam_size: 5
   use_beam_search: false
+  use_kv_cache: true
   test_dataset_path: null
   variation: 0
   test_partitions: null

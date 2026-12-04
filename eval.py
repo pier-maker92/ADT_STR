@@ -315,6 +315,7 @@ def run_inference(
     output_path: str = None,
     max_decode_length: int = 1024,
     exclude_ref_empty: bool = False,
+    use_kv_cache: bool = True,
 ) -> Dict[str, float]:
     """Run inference and compute metrics."""
     TP, FN, FP = 0, 0, 0
@@ -365,6 +366,7 @@ def run_inference(
                 "max_length": max_len,
                 "start_token": tokenizer.BOS_token,
                 "end_token": tokenizer.EOS_token,
+                "use_kv_cache": use_kv_cache,
             }
             if use_beam_search:
                 kwargs["beam_size"] = beam_size if beam_size is not None else 5
@@ -434,7 +436,11 @@ def run_inference(
     return combined_metrics
 
 
-def inference(config: Dict[str, Any], exclude_ref_empty: bool = False):
+def inference(
+    config: Dict[str, Any],
+    exclude_ref_empty: bool = False,
+    use_kv_cache: bool = None,
+):
     """Main inference function."""
 
     # Setup logging
@@ -492,7 +498,12 @@ def inference(config: Dict[str, Any], exclude_ref_empty: bool = False):
     # Run inference
     logger.info("Starting inference...")
     decode_max = max(2, int(inference_section.get("max_length", 1024)))
-    logger.info("max_length (decode): %d", decode_max)
+    kv_cache_enabled = (
+        bool(inference_section.get("use_kv_cache", True))
+        if use_kv_cache is None
+        else bool(use_kv_cache)
+    )
+    logger.info("max_length (decode): %d | use_kv_cache: %s", decode_max, kv_cache_enabled)
     metrics = run_inference(
         model=model,
         dataloader=dataloader,
@@ -503,6 +514,7 @@ def inference(config: Dict[str, Any], exclude_ref_empty: bool = False):
         output_path=inference_section.get("output_path"),
         max_decode_length=decode_max,
         exclude_ref_empty=exclude_ref_empty,
+        use_kv_cache=kv_cache_enabled,
     )
     # save metrics to json
     with open(inference_section.get("output_path") + "/metrics.json", "w") as f:
@@ -530,12 +542,21 @@ if __name__ == "__main__":
         action="store_true",
         help="Exclude false positives when reference is empty",
     )
+    parser.add_argument(
+        "--no_kv_cache",
+        action="store_true",
+        help="Disable Transformer decoder KV cache during autoregressive inference",
+    )
     args = parser.parse_args()
 
     default_config_path = Path(__file__).parent / "configs" / "config_default.yaml"
     cfg = load_config_from_yaml(default_config_path)
     experiment_cfg = load_config_from_yaml(args.config)
     merged_cfg = deep_merge_dicts(cfg, experiment_cfg)
-    inference(merged_cfg, exclude_ref_empty=args.exclude_ref_empty)
+    inference(
+        merged_cfg,
+        exclude_ref_empty=args.exclude_ref_empty,
+        use_kv_cache=False if args.no_kv_cache else None,
+    )
 
 # usage: python eval.py configs/eval/MDBinference.yaml

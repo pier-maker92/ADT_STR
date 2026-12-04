@@ -115,11 +115,15 @@ class ADTTranscriber:
             waveform = waveform.mean(dim=0, keepdim=True)
         return waveform.to(self.device)
 
-    def _transcribe_waveform(self, waveform, batch_size=None, max_length=None):
+    def _transcribe_waveform(
+        self, waveform, batch_size=None, max_length=None, use_kv_cache=None
+    ):
         chunks = _chunk_audio(waveform, self.chunk_samples)
         all_notes = []
         batch_size = batch_size or self.cfg.get("inference", {}).get("batch_size", 8)
         max_length = max_length or self.cfg.get("inference", {}).get("max_length", 1024)
+        if use_kv_cache is None:
+            use_kv_cache = self.cfg.get("inference", {}).get("use_kv_cache", None)
 
         with torch.no_grad():
             for i in range(0, len(chunks), batch_size):
@@ -132,6 +136,7 @@ class ADTTranscriber:
                     max_length=max_length,
                     start_token=self.tokenizer.BOS_token,
                     end_token=self.tokenizer.EOS_token,
+                    use_kv_cache=use_kv_cache,
                 )
 
                 for start_sample, tokens in zip([c[0] for c in batch_chunks], tokens_batch):
@@ -152,11 +157,13 @@ class ADTTranscriber:
         midi_path,
         batch_size=None,
         max_length=None,
+        use_kv_cache=None,
     ):
         notes = self._transcribe_waveform(
             self._load_audio(audio_path),
             batch_size=batch_size,
             max_length=max_length,
+            use_kv_cache=use_kv_cache,
         )
         save_midi(notes.cpu().numpy(), midi_path)
         return midi_path
@@ -169,6 +176,7 @@ class ADTTranscriber:
         lengths=None,
         batch_size=None,
         max_length=None,
+        use_kv_cache=None,
     ):
         """Transcribe a path, list of paths, or padded audio tensor batch to MIDI."""
         output_dir = Path(output_dir)
@@ -181,6 +189,7 @@ class ADTTranscriber:
                 midi_path,
                 batch_size=batch_size,
                 max_length=max_length,
+                use_kv_cache=use_kv_cache,
             )
 
         if isinstance(audio, Sequence) and not isinstance(audio, torch.Tensor):
@@ -193,6 +202,7 @@ class ADTTranscriber:
                         midi_path,
                         batch_size=batch_size,
                         max_length=max_length,
+                        use_kv_cache=use_kv_cache,
                     )
                 )
             return midi_paths
@@ -218,7 +228,10 @@ class ADTTranscriber:
             waveform = waveform[: int(length)].unsqueeze(0)
             waveform = self._prepare_waveform(waveform, sample_rate)
             notes = self._transcribe_waveform(
-                waveform, batch_size=batch_size, max_length=max_length
+                waveform,
+                batch_size=batch_size,
+                max_length=max_length,
+                use_kv_cache=use_kv_cache,
             )
             midi_path = output_dir / f"audio_{idx:03d}.mid"
             save_midi(notes.cpu().numpy(), midi_path)

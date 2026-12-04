@@ -54,6 +54,11 @@ def main():
         default=None,
         help="Batch size for inference (overrides config)",
     )
+    parser.add_argument(
+        "--no_kv_cache",
+        action="store_true",
+        help="Disable Transformer decoder KV cache during autoregressive inference",
+    )
     args = parser.parse_args()
 
     if args.positional:
@@ -88,6 +93,7 @@ def main():
         args.input_path,
         output_dir=args.output_path,
         batch_size=args.batch_size,
+        use_kv_cache=False if args.no_kv_cache else None,
     )
     notes = pretty_midi.PrettyMIDI(str(midi_path)).instruments[0].notes
     print(f"Transcription saved to: {midi_path} ({len(notes)} notes)")
