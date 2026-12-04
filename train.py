@@ -1,4 +1,5 @@
 import gc
+import inspect
 import os
 import sys
 import logging
@@ -258,6 +259,15 @@ def create_training_arguments(config: Dict[str, Any]) -> TrainingArguments:
             return {"min_lr": min_lr}
         return None
 
+    ta_params = inspect.signature(TrainingArguments.__init__).parameters
+    warmup_val = training_cfg.get("warmup_ratio")
+    warmup_kwargs = {}
+    if warmup_val is not None:
+        if "warmup_ratio" in ta_params:
+            warmup_kwargs["warmup_ratio"] = warmup_val
+        elif "warmup_steps" in ta_params:
+            warmup_kwargs["warmup_steps"] = warmup_val
+
     # FIXME just pass **training_cfg to the TrainingArguments
     training_args = TrainingArguments(
         output_dir=str(output_path),
@@ -267,7 +277,7 @@ def create_training_arguments(config: Dict[str, Any]) -> TrainingArguments:
         per_device_eval_batch_size=training_cfg.get("batch_size"),
         learning_rate=float(training_cfg.get("learning_rate")),
         weight_decay=float(training_cfg.get("weight_decay")),
-        warmup_ratio=training_cfg.get("warmup_ratio"),
+        **warmup_kwargs,
         logging_steps=logging_cfg.get("logging_steps"),
         save_steps=logging_cfg.get("save_every_n_steps"),
         save_strategy="steps" if logging_cfg.get("save_every_n_steps") else "epoch",
