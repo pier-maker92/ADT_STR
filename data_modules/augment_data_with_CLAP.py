@@ -7,7 +7,8 @@ import yaml
 import torch
 import shutil
 import argparse
-import torchaudio
+import soundfile as sf
+import torchaudio.functional as TAF
 from tqdm import tqdm
 from glob import glob
 from typing import Dict
@@ -49,14 +50,14 @@ def sort_paths_by_parent_folder(file_paths):
 
 
 def load_audio(path, target_sample_rate: int):
-    # load audio and convert to mono
-    waveform, sample_rate = torchaudio.load(path)
+    # load audio via soundfile (avoids torchaudio/torchcodec dependency) and convert to mono
+    audio_np, sample_rate = sf.read(path, dtype="float32", always_2d=True)
+    waveform = torch.from_numpy(audio_np.T)  # (channels, samples)
     if waveform.shape[0] > 1:
         waveform = torch.mean(waveform, dim=0, keepdim=True)
     # resample audio according to target sample rate
     if sample_rate != target_sample_rate:
-        resampler = torchaudio.transforms.Resample(sample_rate, target_sample_rate)
-        waveform = resampler(waveform)
+        waveform = TAF.resample(waveform, sample_rate, target_sample_rate)
     return waveform
 
 def normalize(waveform):

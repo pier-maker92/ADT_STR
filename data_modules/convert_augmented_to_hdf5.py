@@ -9,20 +9,21 @@ from glob import glob
 
 import h5py
 import numpy as np
+import soundfile as sf
 import torch
-import torchaudio
+import torchaudio.functional as TAF
 from tqdm import tqdm
 
 from utils.audio_utils import normalize
 
 
 def load_audio(path: str, target_sample_rate: int) -> torch.Tensor:
-    waveform, sample_rate = torchaudio.load(path)
+    audio_np, sample_rate = sf.read(path, dtype="float32", always_2d=True)
+    waveform = torch.from_numpy(audio_np.T)
     if waveform.shape[0] > 1:
         waveform = torch.mean(waveform, dim=0, keepdim=True)
     if sample_rate != target_sample_rate:
-        resampler = torchaudio.transforms.Resample(sample_rate, target_sample_rate)
-        waveform = resampler(waveform)
+        waveform = TAF.resample(waveform, sample_rate, target_sample_rate)
     return waveform
 
 
