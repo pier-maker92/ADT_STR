@@ -108,6 +108,26 @@ def _stage_soundfonts_to_tmpdir(sf_path: str) -> str:
     return sf_path
 
 
+def _stage_oneshot_hdf5_to_tmpdir(oneshot_path: str, sample_rate: int) -> str:
+    slurm_tmpdir = os.environ.get("SLURM_TMPDIR", "").strip()
+    if not slurm_tmpdir or not oneshot_path:
+        return oneshot_path
+    src_file = Path(f"{oneshot_path}@{sample_rate}.hdf5")
+    if not src_file.is_file():
+        return oneshot_path
+    if str(src_file).startswith(slurm_tmpdir):
+        return oneshot_path
+
+    dst_root = Path(slurm_tmpdir) / "adt_str_oneshot"
+    dst_root.mkdir(parents=True, exist_ok=True)
+    dst_prefix = dst_root / Path(oneshot_path).name
+    dst_file = Path(f"{dst_prefix}@{sample_rate}.hdf5")
+    if not dst_file.exists():
+        shutil.copy2(src_file, dst_file)
+    logger.info("Using staged oneshot HDF5 on SLURM_TMPDIR: %s", dst_file)
+    return str(dst_prefix)
+
+
 def parse_hydra_args(argv: List[str]) -> Dict[str, Any]:
     settings_arg = None
     overrides: Dict[str, Any] = {}
@@ -170,12 +190,21 @@ def build_merged_config(argv: List[str]) -> Dict[str, Any]:
             Path(str(ds_cfg["dataset_path"])).name, str(ds_cfg["dataset_path"])
         )
 
-    # Stage SoundFonts onto local $SLURM_TMPDIR to avoid Lustre I/O during workers init
+    # Stage SoundFonts or oneshot HDF5 onto local $SLURM_TMPDIR to avoid Lustre I/O bottlenecks
     synth_cfg = merged.get("synthetiser")
-    if isinstance(synth_cfg, dict) and synth_cfg.get("backend") == "soundfont":
-        sf_path = synth_cfg.get("soundfont_path")
-        if sf_path:
-            synth_cfg["soundfont_path"] = _stage_soundfonts_to_tmpdir(str(sf_path))
+    if isinstance(synth_cfg, dict):
+        backend = synth_cfg.get("backend", "oneshot")
+        if backend == "soundfont":
+            sf_path = synth_cfg.get("soundfont_path")
+            if sf_path:
+                synth_cfg["soundfont_path"] = _stage_soundfonts_to_tmpdir(str(sf_path))
+        elif backend == "oneshot":
+            oneshot_path = synth_cfg.get("oneshot_path")
+            sample_rate = int(merged.get("shared", {}).get("sample_rate", 24000))
+            if oneshot_path:
+                synth_cfg["oneshot_path"] = _stage_oneshot_hdf5_to_tmpdir(
+                    str(oneshot_path), sample_rate
+                )
 
     return merged
 

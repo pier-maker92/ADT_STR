@@ -60,7 +60,8 @@ def load_audio(path, target_sample_rate: int):
     return waveform
 
 def normalize(waveform):
-    return waveform / torch.max(torch.abs(waveform))
+    peak = torch.max(torch.abs(waveform))
+    return waveform / peak if peak > 1e-8 else waveform
 
 
 parser = argparse.ArgumentParser()
@@ -76,7 +77,7 @@ if __name__ == "__main__":
         parser.error("--num_bins must be a positive integer that divides 100 evenly")
 
     config_path = Path(config_path)
-    default_path = "/home/ec2-user/ADT_STR/configs/config_default.yaml"
+    default_path = Path(__file__).resolve().parent.parent / "configs" / "config_default.yaml"
 
     # Load and merge configurations
     cfg = load_yaml(default_path)
@@ -88,29 +89,41 @@ if __name__ == "__main__":
     clap_wrapper = ClapWrapper(device=device, model_name=clap_cfg.model_name, sample_rate=clap_cfg.sample_rate)
 
     # let's go!
+    def _is_valid_wav(p: str) -> bool:
+        path_obj = Path(p)
+        return (not path_obj.name.startswith("._")) and ("__MACOSX" not in path_obj.parts)
+
     sample_pack_root = clap_cfg.sample_pack_root
-    wav_files = glob(f"{sample_pack_root}/**/*.[Ww][Aa][Vv]", recursive=True)
-    print(f"Total: {len(wav_files)}")
+    wav_files = [p for p in glob(f"{sample_pack_root}/**/*.[Ww][Aa][Vv]", recursive=True) if _is_valid_wav(p)]
+    print(f"Total sample pack wavs: {len(wav_files)}")
 
     reference_root = clap_cfg.reference_root
-    reference_files = glob(f"{reference_root}/**/*.[Ww][Aa][Vv]", recursive=True)
+    reference_files = [p for p in glob(f"{reference_root}/**/*.[Ww][Aa][Vv]", recursive=True) if _is_valid_wav(p)]
     reference_files = sort_paths_by_parent_folder(reference_files)
-    print(f"Total: {len(reference_files)}")
+    print(f"Total reference wavs: {len(reference_files)}")
 
     # Encode reference files with CLAP
 
     reference_dict = {k: [] for k in range(35, 82)}
     reference_dict.update({421: []})  # electric hi-hat
     pbar = tqdm(total=len(reference_files), desc="Encoding reference files")
-    for i in range(0, len(reference_files), clap_cfg.batch_size):
-        batch = [
-            normalize(load_audio(file, clap_cfg.sample_rate))
-            for file in reference_files[i : i + clap_cfg.batch_size]
-        ]
-        embeddings = clap_wrapper.get_audio_features(batch)
-        for file, embedding in zip(reference_files[i : i + clap_cfg.batch_size], embeddings):
-            reference_dict[int(Path(file).parent.name)].append(embedding.detach())
-        pbar.update(len(batch))
+    with torch.no_grad():
+        for i in range(0, len(reference_files), clap_cfg.batch_size):
+            batch_files = reference_files[i : i + clap_cfg.batch_size]
+            batch, ok_files = [], []
+            for file in batch_files:
+                try:
+                    batch.append(normalize(load_audio(file, clap_cfg.sample_rate)))
+                    ok_files.append(file)
+                except Exception as e:
+                    print(f"Skipping unreadable reference file '{file}': {e}")
+            if batch:
+                embeddings = clap_wrapper.get_audio_features(batch)
+                for file, embedding in zip(ok_files, embeddings):
+                    key = int(Path(file).parent.name)
+                    if key in reference_dict:
+                        reference_dict[key].append(embedding.detach().cpu())
+            pbar.update(len(batch_files))
     pbar.close()
     # compute means only for non-empty reference groups
     non_empty_keys = [k for k, v in reference_dict.items() if len(v) > 0]
@@ -122,17 +135,26 @@ if __name__ == "__main__":
 
     # Encode sample packs with CLAP
     sample_pack_embeddings = []
+    valid_wav_files = []
     pbar_sp = tqdm(total=len(wav_files), desc="Encoding sample pack files")
-    for i in range(0, len(wav_files), clap_cfg.batch_size):
-        batch = [
-            normalize(load_audio(file, clap_cfg.sample_rate))
-            for file in wav_files[i : i + clap_cfg.batch_size]
-        ]
-        embeddings = clap_wrapper.get_audio_features(batch)
-        for file, embedding in zip(wav_files[i : i + clap_cfg.batch_size], embeddings):
-            sample_pack_embeddings.append(embedding.detach())
-        pbar_sp.update(len(batch))
+    with torch.no_grad():
+        for i in range(0, len(wav_files), clap_cfg.batch_size):
+            batch_files = wav_files[i : i + clap_cfg.batch_size]
+            batch, ok_files = [], []
+            for file in batch_files:
+                try:
+                    batch.append(normalize(load_audio(file, clap_cfg.sample_rate)))
+                    ok_files.append(file)
+                except Exception as e:
+                    print(f"Skipping unreadable sample pack file '{file}': {e}")
+            if batch:
+                embeddings = clap_wrapper.get_audio_features(batch)
+                for file, embedding in zip(ok_files, embeddings):
+                    sample_pack_embeddings.append(embedding.detach().cpu())
+                    valid_wav_files.append(file)
+            pbar_sp.update(len(batch_files))
     pbar_sp.close()
+    wav_files = valid_wav_files
     sample_pack_embeddings = torch.stack(sample_pack_embeddings)
     print(f"Sample pack embeddings shape: {sample_pack_embeddings.shape}")
 

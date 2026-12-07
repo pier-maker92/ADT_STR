@@ -21,11 +21,55 @@ def resolve_checkpoint_path(checkpoint: str) -> Path:
     )
 
 
+def _normalize_hf_flat_config(experiment_cfg: dict, config_path: str) -> dict:
+    """Convert a flat HF PretrainedConfig JSON (saved by Trainer) into the nested config layout."""
+    if "model" in experiment_cfg or "shared" in experiment_cfg:
+        return experiment_cfg
+    if experiment_cfg.get("model_type") != "adt_model" and "ADTModel" not in (
+        experiment_cfg.get("architectures") or []
+    ):
+        return experiment_cfg
+
+    shared_keys = ("input_sec", "time_res", "win_length", "sample_rate")
+    model_keys = (
+        "enc_layers",
+        "dec_layers",
+        "nhead",
+        "d_query",
+        "dropout",
+        "tgt_vocab_size",
+        "plain",
+        "n_mels",
+        "norm_first",
+        "use_kv_cache",
+    )
+    checkpoint_dir = str(Path(config_path).resolve().parent)
+    nested = {
+        "shared": {k: experiment_cfg[k] for k in shared_keys if k in experiment_cfg},
+        "model": {k: experiment_cfg[k] for k in model_keys if k in experiment_cfg},
+        "inference": {
+            "checkpoint_path": checkpoint_dir,
+            "use_kv_cache": experiment_cfg.get("use_kv_cache", True),
+        },
+        "tokenizer": {
+            "ADTOF_mapping": False,
+            "BOS_token": 2,
+            "EOS_token": 3,
+            "pad_token": 1,
+            "silence_token": 0,
+            "add_velocity": True,
+        },
+    }
+    if "enc_lr" in experiment_cfg:
+        nested["training"] = {"learning_rate": experiment_cfg["enc_lr"]}
+    return nested
+
+
 def _load_merged_config(config_path: str) -> dict:
     base_dir = Path(__file__).parent
     default_config_path = base_dir / "configs" / "config_default.yaml"
     cfg = load_config(str(default_config_path))
-    experiment_cfg = load_config(config_path)
+    experiment_cfg = _normalize_hf_flat_config(load_config(config_path), config_path)
     return deep_merge_dicts(cfg, experiment_cfg)
 
 

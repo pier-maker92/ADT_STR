@@ -62,7 +62,11 @@ def main() -> None:
         else:
             raise FileExistsError(f"Output file exists: {output_path}. Use --overwrite to replace.")
 
-    wav_files = glob(str(input_root / "**" / "*.[Ww][Aa][Vv]"), recursive=True)
+    wav_files = [
+        p
+        for p in glob(str(input_root / "**" / "*.[Ww][Aa][Vv]"), recursive=True)
+        if not Path(p).name.startswith("._") and "__MACOSX" not in Path(p).parts
+    ]
     wav_files.sort()
     print(f"Found {len(wav_files)} WAV files under {input_root}")
 
@@ -99,8 +103,15 @@ def main() -> None:
 
             try:
                 waveform = load_audio(wav_path, args.sample_rate)
-                waveform = normalize(waveform)
-                audio_np = waveform.squeeze(0).cpu().numpy().astype(np.float32)
+                peak = float(waveform.abs().max())
+                if peak > 1e-8:
+                    waveform = waveform / peak
+                audio_np = np.nan_to_num(
+                    waveform.squeeze(0).cpu().numpy().astype(np.float32),
+                    nan=0.0,
+                    posinf=0.0,
+                    neginf=0.0,
+                )
             except Exception as e:
                 print(f"Failed to load '{wav_path}': {e}")
                 continue

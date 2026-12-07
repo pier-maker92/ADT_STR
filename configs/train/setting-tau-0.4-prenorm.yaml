@@ -1,0 +1,67 @@
+experiment:
+  project_name: "adt-training"
+  run_name: "setting-tau-0.4-prenorm"
+  use_wandb: true
+
+training:
+  num_epochs: 1
+  max_steps: -1
+  learning_rate: 1e-4
+  min_learning_rate: 1e-5
+  warmup_ratio: 0.05
+  batch_size: 128
+  mixed_precision: "bf16"
+  max_dataloader_num_workers: 8
+
+logging:
+  save_every_n_steps: 2000
+  save_every_n_epochs: 1
+  logging_steps: 10
+  output_dir: "/scratch/piermel/outputs/adt_str"
+
+model:
+  enc_layers: 4
+  dec_layers: 4
+  d_query: 128
+  nhead: 6
+  dropout: 0.1
+  norm_first: true
+
+checkpoint:
+  max_checkpoints: 3
+  auto_resume: true
+
+shared:
+  input_sec: 2.56
+  time_res: 0.01
+  win_length: 2048
+  sample_rate: 24000
+
+TrainDatasetConfig:
+  dataset_path: "/scratch/piermel/datasets/lakh_matched_parquet"
+  empty_tokens_percentage: 0.05
+  partitions: null
+  random_velocity_prob: 0.5
+  dataset_name: Lakh
+
+tokenizer:
+  ADTOF_mapping: false
+  BOS_token: 2
+  EOS_token: 3
+  pad_token: 1
+  silence_token: 0
+  add_velocity: true
+
+synthetiser:
+  backend: "oneshot"
+  oneshot_path: "/scratch/piermel/datasets/adt_str/oneshot"
+  similarity_threshold: 0.4
+  max_hat_std_velocity: 0.15
+  max_hat_mean_velocity: 0.1
+  max_cymbals_std_velocity: 0.15
+  max_cymbals_mean_velocity: 0.65
+  mixup_range: 0.8
+  use_fx_prob: 0.3
+  use_reverb_prob: 0.5
+  use_compression_prob: 0.5
+  use_limiter_prob: 0.5

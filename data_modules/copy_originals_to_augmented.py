@@ -41,7 +41,7 @@ def main() -> None:
     args = parser.parse_args()
 
     config_path = Path(args.config_path)
-    default_path = "/home/ec2-user/ADT_STR/configs/config_default.yaml"
+    default_path = Path(__file__).resolve().parent.parent / "configs" / "config_default.yaml"
 
     cfg = load_yaml(default_path)
     experiment_cfg = load_yaml(config_path)
@@ -73,7 +73,11 @@ def main() -> None:
                 continue
         destination_gold.parent.mkdir(parents=True, exist_ok=True)
         try:
-            shutil.copytree(item, destination_gold)
+            shutil.copytree(
+                item,
+                destination_gold,
+                ignore=shutil.ignore_patterns("._*", ".DS_Store"),
+            )
             copied_count += 1
             pb.set_description(f"Copied '{instrument_label}' to: {destination_gold}")
         except Exception as e:

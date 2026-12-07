@@ -1,4 +1,5 @@
 import math
+import os
 import h5py
 import torch
 import random
@@ -140,7 +141,10 @@ class VolumeMixer:
         return note[2].item() >= 35 and note[2].item() <= 61 and note[1].item() >= note[0].item()
 
     def _normalize_audio(self, wav_seg):
-        wav_seg = wav_seg / wav_seg.abs().max()
+        wav_seg = torch.nan_to_num(wav_seg, nan=0.0, posinf=0.0, neginf=0.0)
+        peak = wav_seg.abs().max()
+        if peak > 1e-8:
+            wav_seg = wav_seg / peak
         return wav_seg
 
     def init_tracks(self, notes: torch.Tensor):
@@ -164,6 +168,26 @@ class SynthDrum:
         self.similarity_threshold = config.similarity_threshold
         self.mapping_utils = MappingUtils()
         self.ADTOF_mapping = config.ADTOF_mapping
+        self._h5_handle = None
+        self._h5_pid = None
+
+    def _get_h5(self) -> h5py.File:
+        pid = os.getpid()
+        if self._h5_handle is None or self._h5_pid != pid:
+            if self._h5_handle is not None:
+                try:
+                    self._h5_handle.close()
+                except Exception:
+                    pass
+            self._h5_handle = h5py.File(self.oneshot_path, "r")
+            self._h5_pid = pid
+        return self._h5_handle
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_h5_handle"] = None
+        state["_h5_pid"] = None
+        return state
 
     def floor_to_tenth(self, x: float) -> float:
         return math.floor(x * 10) / 10
@@ -221,8 +245,11 @@ class SynthDrum:
 
         vol = self._vel_to_vol(velocity)  # Convert velocity to amplitude.
         oneshot = oneshot * (1 - mixup) + mixup * sub_oneshot
-        # normalize oneshot
-        oneshot = oneshot / oneshot.abs().max()
+        oneshot = torch.nan_to_num(oneshot, nan=0.0, posinf=0.0, neginf=0.0)
+        # normalize oneshot safely
+        peak = oneshot.abs().max()
+        if peak > 1e-8:
+            oneshot = oneshot / peak
         # multiply vol
         oneshot = oneshot * vol
 
@@ -264,29 +291,29 @@ class SynthDrum:
         tracks = mixer.init_tracks(notes)
         perc_notelist = {}
         mex_velocity = 0
+        ost = self._get_h5()
         for note in notes:
             onset, offset, pitch, velocity = note
             mex_velocity = max(mex_velocity, velocity)
             if not self._valid_note(note):
                 raise ValueError(f"Invalid note: {note}")
             instrument = int(pitch.item())
-            with h5py.File(self.oneshot_path, "r") as ost:
-                if str(instrument) in perc_notelist:
-                    timbre_path = perc_notelist[str(instrument)][0]
-                    sub_timbre_path = perc_notelist[str(instrument)][1]
-                else:
-                    timbre_path = self.random_choice_timbre(ost, instrument)
-                    sub_timbre_path = self.random_choice_timbre(ost, instrument)
-                    # add timbre and sub_timbre to perc_notelist
-                    perc_notelist[str(instrument)] = [timbre_path, sub_timbre_path]
+            if str(instrument) in perc_notelist:
+                timbre_path = perc_notelist[str(instrument)][0]
+                sub_timbre_path = perc_notelist[str(instrument)][1]
+            else:
+                timbre_path = self.random_choice_timbre(ost, instrument)
+                sub_timbre_path = self.random_choice_timbre(ost, instrument)
+                # add timbre and sub_timbre to perc_notelist
+                perc_notelist[str(instrument)] = [timbre_path, sub_timbre_path]
 
-                main_timbre = ost[timbre_path][...]
-                sub_timbre = ost[sub_timbre_path][...]
+            main_timbre = ost[timbre_path][...]
+            sub_timbre = ost[sub_timbre_path][...]
 
-                if eval_rendering:
-                    main_timbre = ost[f"{instrument}/{self.default_timbre_path(instrument)}"][...]
-                    sub_timbre = ost[f"{instrument}/{self.default_timbre_path(instrument)}"][...]
+            if eval_rendering:
+                main_timbre = ost[f"{instrument}/{self.default_timbre_path(instrument)}"][...]
+                sub_timbre = ost[f"{instrument}/{self.default_timbre_path(instrument)}"][...]
 
-                tracks[instrument] = self.drum_rendering(tracks[instrument], onset, velocity, main_timbre, sub_timbre)
+            tracks[instrument] = self.drum_rendering(tracks[instrument], onset, velocity, main_timbre, sub_timbre)
 
         return mixer.instrument_mixer(tracks, max_volume=self._vel_to_vol(mex_velocity))
