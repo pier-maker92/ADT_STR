@@ -283,6 +283,7 @@ class SynthSoundFont:
             wav = self._apply_fx(wav)
             used_fx = True
 
+        wav = np.nan_to_num(wav, nan=0.0, posinf=0.0, neginf=0.0)
         peak = float(np.max(np.abs(wav)))
         if peak > 1e-8 and self.config.normalize:
             wav = wav / peak

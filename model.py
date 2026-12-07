@@ -107,9 +107,11 @@ class Encoder(nn.Module):
         nhead,
         ffn_hid_dim,
         dropout,
+        norm_first: bool = False,
     ):
         super(Encoder, self).__init__()
         self.num_features = d_query * nhead
+        self.norm_first = norm_first
         self.dense_layer = nn.Linear(self.num_features, self.num_features, bias=False)
         self.positional_encoding = PositionalEncoding(self.num_features)
         self.layer_norm = nn.LayerNorm(
@@ -124,7 +126,7 @@ class Encoder(nn.Module):
             dropout=dropout,
             activation="gelu",
             batch_first=True,
-            norm_first=False,
+            norm_first=norm_first,
         )
         self.encoder = nn.TransformerEncoder(layer, num_layers=enc_layers)
 
@@ -230,11 +232,13 @@ class Decoder(nn.Module):
         tgt_vocab_size,
         dropout,
         plain=False,
+        norm_first: bool = False,
     ):
         super(Decoder, self).__init__()
         self.num_features = d_query * nhead
         self.nhead = nhead
         self.d_query = d_query
+        self.norm_first = norm_first
         if plain:
             self.tgt_tok_emb = TokenEmbedding_plain(tgt_vocab_size, self.num_features)
         if not plain:
@@ -250,9 +254,12 @@ class Decoder(nn.Module):
             dropout=dropout,
             activation="gelu",
             batch_first=True,
-            norm_first=False,
+            norm_first=norm_first,
         )
-        self.decoder = nn.TransformerDecoder(layer, num_layers=dec_layers)
+        final_norm = nn.LayerNorm(self.num_features) if norm_first else None
+        self.decoder = nn.TransformerDecoder(
+            layer, num_layers=dec_layers, norm=final_norm
+        )
 
     def precompute_cross_kv(
         self, encoder_output: torch.Tensor
@@ -427,15 +434,17 @@ class Decoder(nn.Module):
     def forward(self, tgt, encoder_output, tgt_mask, tgt_padding_mask):
         tgt_emb = self.positional_encoding(self.tgt_tok_emb(tgt))
         tgt_emb = self.dropout_layer(tgt_emb)
-        # bf16-safe and PyTorch same-type: use additive float masks (0 / -1e4) instead of bool (-inf)
+        # Pre-Norm models use exact -inf masking (zero future leakage);
+        # legacy Post-Norm checkpoints keep -1e4 for backwards compatibility.
+        mask_fill = float("-inf") if self.norm_first else -1e4
         if tgt_mask is not None:
             tgt_mask = torch.zeros_like(
                 tgt_mask, dtype=tgt_emb.dtype, device=tgt_mask.device
-            ).masked_fill_(tgt_mask, -1e4)
+            ).masked_fill_(tgt_mask, mask_fill)
         if tgt_padding_mask is not None and tgt_padding_mask.dtype == torch.bool:
             tgt_padding_mask = torch.zeros_like(
                 tgt_padding_mask, dtype=tgt_emb.dtype, device=tgt_padding_mask.device
-            ).masked_fill_(tgt_padding_mask, -1e4)
+            ).masked_fill_(tgt_padding_mask, mask_fill)
         decoder_outputs = self.decoder(
             tgt_emb,
             encoder_output,
@@ -459,12 +468,14 @@ class ADTModel(PreTrainedModel):
     ) -> None:
         super(ADTModel, self).__init__(config)
         self.config = config
+        norm_first = bool(getattr(config, "norm_first", False))
         self.encoder = Encoder(
             enc_layers=config.enc_layers,
             d_query=config.d_query,
             nhead=config.nhead,
             ffn_hid_dim=int(config.d_query * config.nhead * 4),
             dropout=config.dropout,
+            norm_first=norm_first,
         )
         self.decoder = Decoder(
             dec_layers=config.dec_layers,
@@ -474,6 +485,7 @@ class ADTModel(PreTrainedModel):
             dropout=config.dropout,
             tgt_vocab_size=config.tgt_vocab_size,
             plain=config.plain,
+            norm_first=norm_first,
         )
         self.compute_spectrogram = ComputeMelSpectrogram(
             sample_rate=config.sample_rate,
@@ -488,9 +500,9 @@ class ADTModel(PreTrainedModel):
     def _loss_fn(
         self, logits: torch.FloatTensor, tgt: torch.LongTensor
     ) -> torch.FloatTensor:
-        # Use fp32 for stable loss and ignore PAD token (id=1)
+        # Compute cross-entropy in fp32 and ignore PAD token (id=1);
+        # do not silently mask NaN logits so divergence is caught immediately.
         logits = logits.float()
-        logits = torch.nan_to_num(logits, nan=0.0, posinf=1e4, neginf=-1e4)
         return F.cross_entropy(
             logits.reshape(-1, logits.shape[-1]),
             tgt.long().reshape(-1),

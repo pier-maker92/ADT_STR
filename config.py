@@ -98,6 +98,7 @@ class ADTModelConfig(PretrainedConfig):
         plain: bool = False,
         n_mels: int = 0,
         use_kv_cache: bool = True,
+        norm_first: bool = False,
         **kwargs
     ):
         super().__init__(**kwargs)
@@ -116,6 +117,7 @@ class ADTModelConfig(PretrainedConfig):
         self.plain = plain
         self.n_mels = n_mels
         self.use_kv_cache = use_kv_cache
+        self.norm_first = norm_first
 
     def to_dict(self) -> Dict[str, Any]:
         return super().to_dict()

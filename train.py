@@ -1,5 +1,6 @@
 import gc
 import inspect
+import math
 import os
 import sys
 import logging
@@ -183,6 +184,33 @@ class GpuVramCallback(TrainerCallback):
                 args.per_device_train_batch_size,
                 state.global_step,
             )
+
+
+class StopOnNaNCallback(TrainerCallback):
+    """Stop training immediately if loss or grad_norm becomes NaN/Inf."""
+
+    def __init__(self, logger: logging.Logger):
+        self.logger = logger
+
+    def on_log(self, args, state, control, logs=None, **kwargs):
+        if not logs:
+            return
+        for key in ("loss", "grad_norm"):
+            if key not in logs:
+                continue
+            try:
+                val = float(logs[key])
+            except (TypeError, ValueError):
+                continue
+            if math.isnan(val) or math.isinf(val):
+                self.logger.error(
+                    "[STOP_ON_NAN] Detected non-finite %s=%s at global_step=%s; halting training.",
+                    key,
+                    logs[key],
+                    state.global_step,
+                )
+                control.should_training_stop = True
+                break
 
 
 def setup_logging(log_level: str = "INFO") -> logging.Logger:
@@ -378,7 +406,7 @@ def train(config: Dict[str, Any]):
         train_dataset=dataset,
         eval_dataset=None,
         data_collator=collate_fn,
-        callbacks=[GpuVramCallback(logger)],
+        callbacks=[GpuVramCallback(logger), StopOnNaNCallback(logger)],
     )
 
     # Start training

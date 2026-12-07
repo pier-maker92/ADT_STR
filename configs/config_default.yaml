@@ -33,6 +33,7 @@ model:
   tgt_vocab_size: 1400
   plain: true
   n_mels: 128
+  norm_first: false
 
 # FIXME: some of the logging settings should be set in training section
 training:

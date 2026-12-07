@@ -40,9 +40,21 @@ class TMIDTDatasetConfig(TrainDatasetConfig):
 
 def collate_fn(batch):
     pad_token = 1
+    eos_token = 3
+    max_tokens = 768
     wavs = [item[0] for item in batch]
-    token_lengths = [len(item[1]) for item in batch]
-    tokens = [torch.tensor(item[1]) for item in batch]
+    tokens = []
+    for item in batch:
+        t = item[1]
+        if isinstance(t, torch.Tensor):
+            t = t.detach().clone().long()
+        else:
+            t = torch.tensor(t, dtype=torch.long)
+        if len(t) > max_tokens:
+            t = t[:max_tokens].clone()
+            t[-1] = eos_token
+        tokens.append(t)
+    token_lengths = [len(t) for t in tokens]
     max_value = max(token_lengths) if len(token_lengths) > 0 else 0
     # Decrease lengths that are equal to the maximum length (to match reference behavior)
     if max_value > 0:

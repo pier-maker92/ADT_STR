@@ -6,9 +6,10 @@ experiment:
 training:
   num_epochs: 1
   max_steps: -1
-  learning_rate: 8e-4
-  min_learning_rate: 5e-5
-  batch_size: 64
+  learning_rate: 1e-4
+  min_learning_rate: 1e-5
+  warmup_ratio: 0.05
+  batch_size: 128
   mixed_precision: "bf16"
   max_dataloader_num_workers: 8
 
@@ -24,6 +25,7 @@ model:
   d_query: 128
   nhead: 6
   dropout: 0.1
+  norm_first: true
 
 checkpoint:
   max_checkpoints: 3
