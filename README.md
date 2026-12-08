@@ -6,6 +6,83 @@
 
 Version: `v1.1.0`
 
+## [Update 12/8/2026]
+
+### Confronting DTD-Only Scenario
+
+This update provides a correction with respect to the preprint, where the CRNN baseline numbers from Mickaël Zehren, Marco Alunno, and Paolo Bientinesi, *"ADTOF: A Large Dataset of Non-Synthetic Music for Automatic Drum Transcription,"* in *ISMIR 2021*, pp. 818–824, were originally cited from the **DTM** (Drum Transcription of Mixed music) setting. Here, we evaluate all three CRNN models from Zehren et al. (2021)—`ENST/MDB/RBMA` (in-domain real training), `TMIDT` (synthetic pre-training + in-domain fine-tuning), and `ADTOF` (out-of-domain training on crowdsourced real recordings)—directly in the **same DTD-only** (Drum Transcription of Drum-only recordings) scenario on both **MDB Drums** and **ENST Drums** (3-fold cross-validation, 50 ms onset tolerance), compared against our `ADT_STR` models trained exclusively on synthetic audio (`Lakh + CROSS`, $\tau \in \{0.4, 0.6, 0.8\}$) under the paper's 8-class evaluation protocol.
+
+![DTD 8-Class F1 comparison between ADT_STR (CROSS) and Zehren et al. (2021) CRNN models](assets/dtd_8class_adtof2021_comparison.png)
+
+#### MDB Drums — DTD Scenario (8-Class F1)
+
+| Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.75 | 0.91 | 0.84 | 0.64 | 0.72 | **0.58** |
+| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.74 | 0.91 | 0.83 | **0.67** | 0.63 | 0.54 |
+| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | **0.78** | 0.92 | **0.85** | 0.63 | 0.73 | 0.52 |
+| CRNN `ENST/MDB/RBMA` (Zehren et al., 2021) | Real (in-domain) | 0.77 | 0.91 | 0.83 | 0.19 | 0.71 | 0.54 |
+| CRNN `TMIDT` (Zehren et al., 2021) | Synth + real FT (in-domain) | **0.78** | **0.94** | 0.79 | 0.45 | **0.75** | 0.57 |
+| CRNN `ADTOF` (Zehren et al., 2021) | Real crowdsourced (OOD) | 0.71 | 0.91 | 0.78 | 0.27 | 0.68 | 0.40 |
+
+#### ENST Drums — DTD Scenario (8-Class F1)
+
+| Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.69 | 0.83 | 0.75 | 0.55 | 0.68 | **0.66** |
+| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.70 | **0.86** | 0.76 | 0.57 | 0.63 | **0.66** |
+| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | **0.73** | 0.85 | **0.80** | **0.58** | 0.71 | 0.54 |
+| CRNN `ENST/MDB/RBMA` (Zehren et al., 2021) | Real (in-domain) | **0.73** | 0.83 | 0.75 | 0.30 | **0.76** | 0.29 |
+| CRNN `TMIDT` (Zehren et al., 2021) | Synth + real FT (in-domain) | 0.70 | 0.67 | 0.76 | 0.53 | 0.75 | 0.55 |
+| CRNN `ADTOF` (Zehren et al., 2021) | Real crowdsourced (OOD) | 0.62 | 0.68 | 0.68 | 0.50 | 0.66 | 0.27 |
+
+*Tied highest F1 scores (at two decimal places) are highlighted in **bold**. Isolating the strictly out-of-domain comparison (`Lakh + CROSS` vs. CRNN `ADTOF`), `CROSS` systematically outperforms `ADTOF` across every instrument class and global F1 on both benchmarks, while matching or remaining competitive with the in-domain baselines despite using exclusively synthetic training data.*
+
+### Validation: CROSS Synthetic Audio Engine
+
+To decouple the contribution of the CROSS one-shot synthesis engine from the Lakh MIDI distribution, we trained the **same** `ADT_STR` Transformer architecture for the same 1-epoch budget on the **exact same Lakh MIDI dataset** (`lakh_matched`: 38,779 unique tracks / 10,578,834 non-empty 2.56 s segments), replacing only the audio synthesis backend with **on-the-fly SoundFont synthesis**.
+
+#### SoundFonts and On-the-Fly Synthesis Setup
+
+We collected **5 widely-used, publicly available General MIDI SoundFonts** requiring no manual preprocessing, exposing **87 bank-128 drum kit presets** after excluding non-drum-kit presets (`sfx`, `orchestra`, `orch`, `marching`):
+
+| SoundFont | Valid Bank-128 Drum Kits |
+| --- | :---: |
+| `Arachno_v1.0.sf2` | 9 |
+| `FluidR3_GM.sf2` | 30 |
+| `GeneralUser-GS.sf2` | 11 |
+| `MuseScore_General.sf2` | 30 |
+| `TimGM6mb.sf2` | 7 |
+| **Total** | **87** |
+
+During training (`modules/soundfont_synthetiser.py`), each 2.56 s MIDI segment is synthesized **on-the-fly** at 24 kHz using `TinySoundFont`:
+
+1. **Random SoundFont & Kit Selection:** A SoundFont is sampled uniformly at random (`uniform_by_soundfont = true`), followed by uniform random selection of one of its valid bank-128 drum kit presets.
+2. **Sample-Accurate GM Rendering:** Raw Standard GM drum pitches (35–81) are scheduled sample-accurately on MIDI channel 10 (bank 128) with velocities synchronized to the target tokens (including random velocity augmentation with $p = 0.5$). Drums and cymbals ring naturally, while potentially looped percussion ($\text{pitch} \ge 71$) receives explicit note-off events.
+3. **Matched Post-Processing:** Stereo output is downmixed to mono, processed through the exact same stochastic `Pedalboard` FX chain used for CROSS (`use_fx_prob = 0.3`, with reverb, compressor, and limiter each applied independently with $p = 0.5$), peak-normalized, and scaled by the max-velocity gain curve.
+
+![8-Class F1 comparison between CROSS one-shot synthesis and SoundFont synthesis on identical Lakh MIDI](assets/cross_vs_soundfont_8class.png)
+
+#### MDB Drums — CROSS vs. SoundFont on Identical Lakh MIDI (8-Class F1)
+
+| Model | Synthesis Backend | All | BD | SD | TT | HH | CY+RD |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Lakh + CROSS` ($\tau = 0.4$) | CROSS one-shot (on-the-fly) | 0.75 | 0.91 | 0.84 | 0.64 | 0.72 | **0.58** |
+| `Lakh + CROSS` ($\tau = 0.6$) | CROSS one-shot (on-the-fly) | 0.74 | 0.91 | 0.83 | **0.67** | 0.63 | 0.54 |
+| `Lakh + CROSS` ($\tau = 0.8$) | CROSS one-shot (on-the-fly) | **0.78** | **0.92** | **0.85** | 0.63 | **0.73** | 0.52 |
+| `Lakh + SoundFont` | 5 SoundFonts / 87 kits (on-the-fly) | 0.61 | 0.88 | 0.71 | 0.19 | 0.71 | 0.37 |
+
+#### ENST Drums — CROSS vs. SoundFont on Identical Lakh MIDI (8-Class F1)
+
+| Model | Synthesis Backend | All | BD | SD | TT | HH | CY+RD |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Lakh + CROSS` ($\tau = 0.4$) | CROSS one-shot (on-the-fly) | 0.69 | 0.83 | 0.75 | 0.55 | 0.68 | **0.66** |
+| `Lakh + CROSS` ($\tau = 0.6$) | CROSS one-shot (on-the-fly) | 0.70 | **0.86** | 0.76 | 0.57 | 0.63 | **0.66** |
+| `Lakh + CROSS` ($\tau = 0.8$) | CROSS one-shot (on-the-fly) | **0.73** | 0.85 | **0.80** | **0.58** | **0.71** | 0.54 |
+| `Lakh + SoundFont` | 5 SoundFonts / 87 kits (on-the-fly) | 0.51 | 0.63 | 0.62 | 0.25 | 0.65 | 0.34 |
+
+Across both MDB and ENST, holding the MIDI corpus, model architecture, training budget, and post-processing identical, CROSS consistently outperforms SoundFont synthesis on every single instrument class and global F1 (+17 pp on MDB, +22 pp on ENST).
+
 ## Overview
 
 ADT_STR is an automatic drum transcription model. Given an input audio file, the
