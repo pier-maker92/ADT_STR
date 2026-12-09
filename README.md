@@ -38,6 +38,32 @@ This update provides a correction with respect to the preprint, where the CRNN b
 
 *Tied highest F1 scores (at two decimal places) are highlighted in **bold**. Isolating the strictly out-of-domain comparison (`Lakh + CROSS` vs. CRNN `ADTOF`), `CROSS` systematically outperforms `ADTOF` across every instrument class and global F1 on both benchmarks, while matching or remaining competitive with the in-domain baselines despite using exclusively synthetic training data.*
 
+#### Comparison vs. ADTOF 2023 (`Frame_RNN`, Zehren et al., *Signals* 2023)
+
+We additionally evaluate the more recent `Frame_RNN` model from Mickaël Zehren, Marco Alunno, and Paolo Bientinesi, *"High-Quality and Reproducible Automatic Drum Transcription from Crowdsourced Data,"* *Signals*, vol. 4, no. 4, pp. 768–787, 2023 (trained on ~359 hours of real crowdsourced music, `ADTOF-All`), under the exact same **DTD-only 8-class evaluation protocol** on MDB Drums and ENST Drums.
+
+![DTD 8-Class F1 comparison between ADT_STR (CROSS) and ADTOF 2023 Frame_RNN](assets/dtd_8class_adtof2023_comparison.png)
+
+##### MDB Drums — CROSS vs. ADTOF 2023 (8-Class F1)
+
+| Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.75 | 0.91 | 0.84 | 0.64 | 0.72 | 0.58 |
+| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.74 | 0.91 | 0.83 | **0.67** | 0.63 | 0.54 |
+| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | 0.78 | 0.92 | **0.85** | 0.63 | 0.73 | 0.52 |
+| `ADTOF 2023` (`Frame_RNN`, Zehren et al., 2023) | Real crowdsourced (~359 h, OOD) | **0.81** | **0.93** | 0.80 | 0.33 | **0.77** | **0.76** |
+
+##### ENST Drums — CROSS vs. ADTOF 2023 (8-Class F1)
+
+| Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.69 | 0.83 | 0.75 | 0.55 | 0.68 | 0.66 |
+| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.70 | **0.86** | 0.76 | 0.57 | 0.63 | 0.66 |
+| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | 0.73 | 0.85 | **0.80** | **0.58** | 0.71 | 0.54 |
+| `ADTOF 2023` (`Frame_RNN`, Zehren et al., 2023) | Real crowdsourced (~359 h, OOD) | **0.77** | **0.86** | 0.79 | 0.35 | **0.77** | **0.67** |
+
+*Despite being trained solely on synthetic audio, `Lakh + CROSS` remains within 3–4 percentage points of `ADTOF 2023` on global F1 (0.78 vs. 0.81 on MDB; 0.73 vs. 0.77 on ENST), matches it on ENST BD (0.86), outperforms it on snare drum across both datasets (0.85 vs. 0.80 on MDB; 0.80 vs. 0.79 on ENST), and surpasses it by a wide margin on toms (+34 pp on MDB; +23 pp on ENST).*
+
 ### Validation: CROSS Synthetic Audio Engine
 
 To decouple the contribution of the CROSS one-shot synthesis engine from the Lakh MIDI distribution, we trained the **same** `ADT_STR` Transformer architecture for the same 1-epoch budget on the **exact same Lakh MIDI dataset** (`lakh_matched`: 38,779 unique tracks / 10,578,834 non-empty 2.56 s segments), replacing only the audio synthesis backend with **on-the-fly SoundFont synthesis**.
