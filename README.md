@@ -10,11 +10,11 @@ Version: `v1.1.0`
 
 ### Confronting DTD-Only Scenario
 
-This update provides a correction with respect to the preprint, where the CRNN baseline numbers from Mickaël Zehren, Marco Alunno, and Paolo Bientinesi, *"ADTOF: A Large Dataset of Non-Synthetic Music for Automatic Drum Transcription,"* in *ISMIR 2021*, pp. 818–824, were originally cited from the **DTM** (Drum Transcription of Mixed music) setting. Here, we evaluate all three CRNN models from Zehren et al. (2021)—`ENST/MDB/RBMA` (in-domain real training), `TMIDT` (synthetic pre-training + in-domain fine-tuning), and `ADTOF` (out-of-domain training on crowdsourced real recordings)—directly in the **same DTD-only** (Drum Transcription of Drum-only recordings) scenario on both **MDB Drums** and **ENST Drums** (3-fold cross-validation, 50 ms onset tolerance), compared against our `ADT_STR` models trained exclusively on synthetic audio (`Lakh + CROSS`, $\tau \in \{0.4, 0.6, 0.8\}$) under the paper's 8-class evaluation protocol.
+This update provides a correction with respect to the preprint, where the CRNN baseline numbers from Mickaël Zehren, Marco Alunno, and Paolo Bientinesi, *"ADTOF: A Large Dataset of Non-Synthetic Music for Automatic Drum Transcription,"* in *ISMIR 2021*, pp. 818–824, were originally cited from the **DTM** (Drum Transcription of Mixed music) setting. Here, we evaluate all three CRNN models from Zehren et al. (2021)—`ENST/MDB/RBMA` (in-domain real training), `TMIDT` (synthetic pre-training + in-domain fine-tuning), and `ADTOF` (out-of-domain training on crowdsourced real recordings)—directly in the **same DTD-only** (Drum Transcription of Drum-only recordings) scenario on both **MDB Drums** and **ENST Drums** (3-fold cross-validation, 50 ms onset tolerance), compared against our `ADT_STR` models trained exclusively on synthetic audio (`Lakh + CROSS`, $\tau \in \{0.4, 0.6, 0.8\}$) under the exact evaluation protocol reported in the paper.
 
-![DTD 8-Class F1 comparison between ADT_STR (CROSS) and Zehren et al. (2021) CRNN models](assets/dtd_8class_adtof2021_comparison.png)
+![DTD F1 comparison between ADT_STR (CROSS) and Zehren et al. (2021) CRNN models](assets/dtd_adtof2021_comparison.png)
 
-#### MDB Drums — DTD Scenario (8-Class F1)
+#### MDB Drums — DTD Scenario (F1)
 
 | Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -25,7 +25,7 @@ This update provides a correction with respect to the preprint, where the CRNN b
 | CRNN `TMIDT` (Zehren et al., 2021) | Synth + real FT (in-domain) | **0.78** | **0.94** | 0.79 | 0.45 | **0.75** | 0.57 |
 | CRNN `ADTOF` (Zehren et al., 2021) | Real crowdsourced (OOD) | 0.71 | 0.91 | 0.78 | 0.27 | 0.68 | 0.40 |
 
-#### ENST Drums — DTD Scenario (8-Class F1)
+#### ENST Drums — DTD Scenario (F1)
 
 | Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -40,11 +40,11 @@ This update provides a correction with respect to the preprint, where the CRNN b
 
 #### Comparison vs. ADTOF 2023 (`Frame_RNN`, Zehren et al., *Signals* 2023)
 
-We additionally evaluate the more recent `Frame_RNN` model from Mickaël Zehren, Marco Alunno, and Paolo Bientinesi, *"High-Quality and Reproducible Automatic Drum Transcription from Crowdsourced Data,"* *Signals*, vol. 4, no. 4, pp. 768–787, 2023 (trained on ~359 hours of real crowdsourced music, `ADTOF-All`), under the exact same **DTD-only 8-class evaluation protocol** on MDB Drums and ENST Drums.
+We additionally evaluate the more recent `Frame_RNN` model from Mickaël Zehren, Marco Alunno, and Paolo Bientinesi, *"High-Quality and Reproducible Automatic Drum Transcription from Crowdsourced Data,"* *Signals*, vol. 4, no. 4, pp. 768–787, 2023 (trained on ~359 hours of real crowdsourced music, `ADTOF-All`), under the exact same **DTD-only evaluation protocol** on MDB Drums and ENST Drums.
 
-![DTD 8-Class F1 comparison between ADT_STR (CROSS) and ADTOF 2023 Frame_RNN](assets/dtd_8class_adtof2023_comparison.png)
+![DTD F1 comparison between ADT_STR (CROSS) and ADTOF 2023 Frame_RNN](assets/dtd_adtof2023_comparison.png)
 
-##### MDB Drums — CROSS vs. ADTOF 2023 (8-Class F1)
+##### MDB Drums — CROSS vs. ADTOF 2023 (F1)
 
 | Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -53,7 +53,7 @@ We additionally evaluate the more recent `Frame_RNN` model from Mickaël Zehren,
 | `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | 0.78 | 0.92 | **0.85** | 0.63 | 0.73 | 0.52 |
 | `ADTOF 2023` (`Frame_RNN`, Zehren et al., 2023) | Real crowdsourced (~359 h, OOD) | **0.81** | **0.93** | 0.80 | 0.33 | **0.77** | **0.76** |
 
-##### ENST Drums — CROSS vs. ADTOF 2023 (8-Class F1)
+##### ENST Drums — CROSS vs. ADTOF 2023 (F1)
 
 | Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -87,9 +87,9 @@ During training (`modules/soundfont_synthetiser.py`), each 2.56 s MIDI segment i
 2. **Sample-Accurate GM Rendering:** Raw Standard GM drum pitches (35–81) are scheduled sample-accurately on MIDI channel 10 (bank 128) with velocities synchronized to the target tokens (including random velocity augmentation with $p = 0.5$). Drums and cymbals ring naturally, while potentially looped percussion ($\text{pitch} \ge 71$) receives explicit note-off events.
 3. **Matched Post-Processing:** Stereo output is downmixed to mono, processed through the exact same stochastic `Pedalboard` FX chain used for CROSS (`use_fx_prob = 0.3`, with reverb, compressor, and limiter each applied independently with $p = 0.5$), peak-normalized, and scaled by the max-velocity gain curve.
 
-![8-Class F1 comparison between CROSS one-shot synthesis and SoundFont synthesis on identical Lakh MIDI](assets/cross_vs_soundfont_8class.png)
+![F1 comparison between CROSS one-shot synthesis and SoundFont synthesis on identical Lakh MIDI](assets/cross_vs_soundfont_comparison.png)
 
-#### MDB Drums — CROSS vs. SoundFont on Identical Lakh MIDI (8-Class F1)
+#### MDB Drums — CROSS vs. SoundFont on Identical Lakh MIDI (F1)
 
 | Model | Synthesis Backend | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -98,7 +98,7 @@ During training (`modules/soundfont_synthetiser.py`), each 2.56 s MIDI segment i
 | `Lakh + CROSS` ($\tau = 0.8$) | CROSS one-shot (on-the-fly) | **0.78** | **0.92** | **0.85** | 0.63 | **0.73** | 0.52 |
 | `Lakh + SoundFont` | 5 SoundFonts / 87 kits (on-the-fly) | 0.61 | 0.88 | 0.71 | 0.19 | 0.71 | 0.37 |
 
-#### ENST Drums — CROSS vs. SoundFont on Identical Lakh MIDI (8-Class F1)
+#### ENST Drums — CROSS vs. SoundFont on Identical Lakh MIDI (F1)
 
 | Model | Synthesis Backend | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
