@@ -18,20 +18,20 @@ This update provides a correction with respect to the preprint, where the CRNN b
 
 | Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.75 | 0.91 | 0.84 | 0.64 | 0.72 | **0.58** |
-| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.74 | 0.91 | 0.83 | **0.67** | 0.63 | 0.54 |
-| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | **0.78** | 0.92 | **0.85** | 0.63 | 0.73 | 0.52 |
+| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.76 | 0.91 | 0.84 | 0.68 | 0.74 | **0.57** |
+| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.74 | 0.90 | 0.83 | **0.72** | 0.67 | 0.53 |
+| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | **0.78** | 0.92 | **0.86** | 0.63 | 0.73 | 0.50 |
 | CRNN `ENST/MDB/RBMA` (Zehren et al., 2021) | Real (in-domain) | 0.77 | 0.91 | 0.83 | 0.19 | 0.71 | 0.54 |
-| CRNN `TMIDT` (Zehren et al., 2021) | Synth + real FT (in-domain) | **0.78** | **0.94** | 0.79 | 0.45 | **0.75** | 0.57 |
+| CRNN `TMIDT` (Zehren et al., 2021) | Synth + real FT (in-domain) | **0.78** | **0.94** | 0.79 | 0.45 | **0.75** | **0.57** |
 | CRNN `ADTOF` (Zehren et al., 2021) | Real crowdsourced (OOD) | 0.71 | 0.91 | 0.78 | 0.27 | 0.68 | 0.40 |
 
 #### ENST Drums — DTD Scenario (F1)
 
 | Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.69 | 0.83 | 0.75 | 0.55 | 0.68 | **0.66** |
-| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.70 | **0.86** | 0.76 | 0.57 | 0.63 | **0.66** |
-| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | **0.73** | 0.85 | **0.80** | **0.58** | 0.71 | 0.54 |
+| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.68 | 0.82 | 0.75 | 0.52 | 0.68 | 0.63 |
+| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.71 | **0.86** | 0.76 | **0.58** | 0.67 | **0.64** |
+| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | 0.72 | 0.85 | **0.79** | 0.56 | 0.70 | 0.52 |
 | CRNN `ENST/MDB/RBMA` (Zehren et al., 2021) | Real (in-domain) | **0.73** | 0.83 | 0.75 | 0.30 | **0.76** | 0.29 |
 | CRNN `TMIDT` (Zehren et al., 2021) | Synth + real FT (in-domain) | 0.70 | 0.67 | 0.76 | 0.53 | 0.75 | 0.55 |
 | CRNN `ADTOF` (Zehren et al., 2021) | Real crowdsourced (OOD) | 0.62 | 0.68 | 0.68 | 0.50 | 0.66 | 0.27 |
@@ -48,21 +48,21 @@ We additionally evaluate the more recent `Frame_RNN` model from Mickaël Zehren,
 
 | Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.75 | 0.91 | 0.84 | 0.64 | 0.72 | 0.58 |
-| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.74 | 0.91 | 0.83 | **0.67** | 0.63 | 0.54 |
-| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | 0.78 | 0.92 | **0.85** | 0.63 | 0.73 | 0.52 |
+| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.76 | 0.91 | 0.84 | 0.68 | 0.74 | 0.57 |
+| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.74 | 0.90 | 0.83 | **0.72** | 0.67 | 0.53 |
+| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | 0.78 | 0.92 | **0.86** | 0.63 | 0.73 | 0.50 |
 | `ADTOF 2023` (`Frame_RNN`, Zehren et al., 2023) | Real crowdsourced (~359 h, OOD) | **0.81** | **0.93** | 0.80 | 0.33 | **0.77** | **0.76** |
 
 ##### ENST Drums — CROSS vs. ADTOF 2023 (F1)
 
 | Model | Training Regime | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.69 | 0.83 | 0.75 | 0.55 | 0.68 | 0.66 |
-| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.70 | **0.86** | 0.76 | 0.57 | 0.63 | 0.66 |
-| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | 0.73 | 0.85 | **0.80** | **0.58** | 0.71 | 0.54 |
-| `ADTOF 2023` (`Frame_RNN`, Zehren et al., 2023) | Real crowdsourced (~359 h, OOD) | **0.77** | **0.86** | 0.79 | 0.35 | **0.77** | **0.67** |
+| `Lakh + CROSS` ($\tau = 0.4$) | Synthetic only (OOD) | 0.68 | 0.82 | 0.75 | 0.52 | 0.68 | 0.63 |
+| `Lakh + CROSS` ($\tau = 0.6$) | Synthetic only (OOD) | 0.71 | **0.86** | 0.76 | **0.58** | 0.67 | 0.64 |
+| `Lakh + CROSS` ($\tau = 0.8$) | Synthetic only (OOD) | 0.72 | 0.85 | **0.79** | 0.56 | 0.70 | 0.52 |
+| `ADTOF 2023` (`Frame_RNN`, Zehren et al., 2023) | Real crowdsourced (~359 h, OOD) | **0.77** | **0.86** | **0.79** | 0.35 | **0.77** | **0.67** |
 
-*Despite being trained solely on synthetic audio, `Lakh + CROSS` remains within 3–4 percentage points of `ADTOF 2023` on global F1 (0.78 vs. 0.81 on MDB; 0.73 vs. 0.77 on ENST), matches it on ENST BD (0.86), outperforms it on snare drum across both datasets (0.85 vs. 0.80 on MDB; 0.80 vs. 0.79 on ENST), and surpasses it by a wide margin on toms (+34 pp on MDB; +23 pp on ENST).*
+*Despite being trained solely on synthetic audio, `Lakh + CROSS` comes within 0.03–0.05 global F1 of `ADTOF 2023` (0.78 vs. 0.81 on MDB; 0.72 vs. 0.77 on ENST), matches it on ENST BD (0.86) and ENST SD (0.79), outperforms it on MDB SD (0.86 vs. 0.80), and surpasses it by a wide margin on toms (+39 pp on MDB; +23 pp on ENST).*
 
 ### Validation: CROSS Synthetic Audio Engine
 
@@ -93,21 +93,21 @@ During training (`modules/soundfont_synthetiser.py`), each 2.56 s MIDI segment i
 
 | Model | Synthesis Backend | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Lakh + CROSS` ($\tau = 0.4$) | CROSS one-shot (on-the-fly) | 0.75 | 0.91 | 0.84 | 0.64 | 0.72 | **0.58** |
-| `Lakh + CROSS` ($\tau = 0.6$) | CROSS one-shot (on-the-fly) | 0.74 | 0.91 | 0.83 | **0.67** | 0.63 | 0.54 |
-| `Lakh + CROSS` ($\tau = 0.8$) | CROSS one-shot (on-the-fly) | **0.78** | **0.92** | **0.85** | 0.63 | **0.73** | 0.52 |
+| `Lakh + CROSS` ($\tau = 0.4$) | CROSS one-shot (on-the-fly) | 0.76 | 0.91 | 0.84 | 0.68 | **0.74** | **0.57** |
+| `Lakh + CROSS` ($\tau = 0.6$) | CROSS one-shot (on-the-fly) | 0.74 | 0.90 | 0.83 | **0.72** | 0.67 | 0.53 |
+| `Lakh + CROSS` ($\tau = 0.8$) | CROSS one-shot (on-the-fly) | **0.78** | **0.92** | **0.86** | 0.63 | 0.73 | 0.50 |
 | `Lakh + SoundFont` | 5 SoundFonts / 87 kits (on-the-fly) | 0.61 | 0.88 | 0.71 | 0.19 | 0.71 | 0.37 |
 
 #### ENST Drums — CROSS vs. SoundFont on Identical Lakh MIDI (F1)
 
 | Model | Synthesis Backend | All | BD | SD | TT | HH | CY+RD |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Lakh + CROSS` ($\tau = 0.4$) | CROSS one-shot (on-the-fly) | 0.69 | 0.83 | 0.75 | 0.55 | 0.68 | **0.66** |
-| `Lakh + CROSS` ($\tau = 0.6$) | CROSS one-shot (on-the-fly) | 0.70 | **0.86** | 0.76 | 0.57 | 0.63 | **0.66** |
-| `Lakh + CROSS` ($\tau = 0.8$) | CROSS one-shot (on-the-fly) | **0.73** | 0.85 | **0.80** | **0.58** | **0.71** | 0.54 |
+| `Lakh + CROSS` ($\tau = 0.4$) | CROSS one-shot (on-the-fly) | 0.68 | 0.82 | 0.75 | 0.52 | 0.68 | 0.63 |
+| `Lakh + CROSS` ($\tau = 0.6$) | CROSS one-shot (on-the-fly) | 0.71 | **0.86** | 0.76 | **0.58** | 0.67 | **0.64** |
+| `Lakh + CROSS` ($\tau = 0.8$) | CROSS one-shot (on-the-fly) | **0.72** | 0.85 | **0.79** | 0.56 | **0.70** | 0.52 |
 | `Lakh + SoundFont` | 5 SoundFonts / 87 kits (on-the-fly) | 0.51 | 0.63 | 0.62 | 0.25 | 0.65 | 0.34 |
 
-Across both MDB and ENST, holding the MIDI corpus, model architecture, training budget, and post-processing identical, CROSS consistently outperforms SoundFont synthesis on every single instrument class and global F1 (+17 pp on MDB, +22 pp on ENST).
+Across both MDB and ENST, holding the MIDI corpus, model architecture, training budget, and post-processing identical, CROSS consistently outperforms SoundFont synthesis on every single instrument class and global F1 (+17 pp on MDB, +21 pp on ENST).
 
 ## Overview
 
